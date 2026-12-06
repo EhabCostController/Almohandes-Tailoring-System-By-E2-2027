@@ -62,14 +62,14 @@
                     <input id="rememberMe" type="checkbox" class="w-4 h-4 accent-indigo-500 rounded cursor-pointer" checked>
                     <span>تذكرني (البقاء قيد تسجيل الدخول)</span>
                 </label>
-                <button onclick="handleLogin()" class="btn-primary">تسجيل الدخول</button>
+                <button id="loginBtn" onclick="handleLogin()" class="btn-primary">تسجيل الدخول</button>
             </div>
             <p class="text-xs text-indigo-300 mt-6">💪 El-PoP 😎</p>
         </div>
     </section>
 
     <!-- LOADER -->
-    <section id="loader" class="fixed inset-0 bg-slate-950 flex items-center justify-center hidden z-50">
+    <section id="loader" class="fixed inset-0 bg-slate-950/95 flex items-center justify-center hidden z-[60]">
         <div class="text-center">
             <div class="animate-spin rounded-full h-20 w-20 border-b-4 border-indigo-500 mx-auto mb-5"></div>
             <p class="font-bold">جاري تحميل البيانات...</p>
@@ -130,6 +130,7 @@
     let localData = [], searchCounts = {}, logsData = [];
     let currentEditingName = "";
     let isOnline = navigator.onLine;
+    let loaderGuardTimer = null;
 
     const USERS = {
         ehab: { pass: "e171999", name: "🤵 المطور إيهاب", role: "admin" },
@@ -137,6 +138,20 @@
         sossana:{ pass: "s972000",name: "🌙 القمر سوسو", role: "user" },
         marleen:{ pass: "m1810",  name: "👩‍🏫 الميس ميرو", role: "user" }
     };
+
+    function showLoader(maxMs = 3500){
+        const el = document.getElementById("loader");
+        if(!el) return;
+        el.classList.remove("hidden");
+        clearTimeout(loaderGuardTimer);
+        loaderGuardTimer = setTimeout(()=>{ hideLoader(); }, maxMs);
+    }
+
+    function hideLoader(){
+        clearTimeout(loaderGuardTimer);
+        const el = document.getElementById("loader");
+        if(el) el.classList.add("hidden");
+    }
 
     function canDelete()     { return currentUserKey === "ehab" || currentUserKey === "enal"; }
     function canDashboard()  { return currentUserKey === "ehab"; }
@@ -161,31 +176,47 @@
         document.getElementById("loginPage").classList.add("hidden");
         document.getElementById("app").classList.remove("hidden");
         document.getElementById("loggedUser").innerHTML = `${currentUser} <span class="badge ${isAdmin?'badge-admin':isSuper?'badge-super':'badge-user'}">${isAdmin?'إداري':isSuper?'مشرف':'مستخدم'}</span>`;
+        buildMainPage();
+        renderCustomers(localData);
         syncCustomers();
         if(logLogin) addLog(`تسجيل دخول: ${currentUser}`);
     }
 
-    function handleLogin(){
+    async function handleLogin(){
+        const btn = document.getElementById("loginBtn");
         const u = document.getElementById("username").value.trim().toLowerCase();
         const p = document.getElementById("password").value.trim();
         const remember = document.getElementById("rememberMe").checked;
         const lk = +localStorage.getItem("lockUntil")||0;
         if(Date.now()<lk){ alert(`تم قفل الدخول مؤقتاً. حاول بعد ${Math.ceil((lk-Date.now())/60000)} دقيقة`); return; }
-        if(USERS[u] && USERS[u].pass === p){
-            localStorage.removeItem("loginFails");
-            if(remember) localStorage.setItem("rememberedUser", u);
-            else localStorage.removeItem("rememberedUser");
-            showToast("تم تسجيل الدخول");
-            activateSession(u, true);
-        } else {
-            const f=(+localStorage.getItem("loginFails")||0)+1;
-            if(f>=5){ localStorage.setItem("lockUntil",Date.now()+300000); localStorage.removeItem("loginFails"); alert("5 محاولات خاطئة: تم قفل الدخول 5 دقائق"); }
-            else { localStorage.setItem("loginFails",f); alert(`بيانات الدخول غير صحيحة (تبقّى ${5-f} محاولات)`); }
+
+        if(btn) btn.disabled = true;
+        try{
+            if(!USERS[u]){
+                await withTimeout(loadStoredUsers(), 1500, []);
+            }
+            if(USERS[u] && String(USERS[u].pass).trim() === p){
+                localStorage.removeItem("loginFails");
+                if(remember) localStorage.setItem("rememberedUser", u);
+                else localStorage.removeItem("rememberedUser");
+                showToast("تم تسجيل الدخول");
+                activateSession(u, true);
+            } else {
+                const f=(+localStorage.getItem("loginFails")||0)+1;
+                if(f>=5){ localStorage.setItem("lockUntil",Date.now()+300000); localStorage.removeItem("loginFails"); alert("5 محاولات خاطئة: تم قفل الدخول 5 دقائق"); }
+                else { localStorage.setItem("loginFails",f); alert(`بيانات الدخول غير صحيحة (تبقّى ${5-f} محاولات)`); }
+            }
+        } catch(err){
+            alert("حدث خطأ أثناء تسجيل الدخول، حاول مرة أخرى");
+        } finally {
+            if(btn) btn.disabled = false;
         }
     }
+
     function handleLogout(isIdleLogout = false){
         addLog(isIdleLogout ? `تسجيل خروج تلقائي لعدم النشاط: ${currentUser}` : `تسجيل خروج: ${currentUser}`);
         if(!isIdleLogout) localStorage.removeItem("rememberedUser");
+        hideLoader();
         clearTimeout(idleT); document.getElementById("backupBanner").classList.add("hidden"); document.getElementById("password").value="";
         currentUser = ""; currentUserKey = "";
         document.getElementById("app").classList.add("hidden");
@@ -197,56 +228,74 @@
         if(isOnline){ el.className = "w-3 h-3 rounded-full bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.6)] transition-all duration-300 dot-pulse"; el.title = "متصل بالإنترنت"; }
         else { el.className = "w-3 h-3 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.6)] transition-all duration-300"; el.title = "غير متصل (وضع عدم الاتصال)"; }
     }
-    window.addEventListener("online", ()=>{ isOnline = navigator.onLine; updateNetStatus(); showToast("تم استعادة الاتصال"); syncCustomers(); });
+    window.addEventListener("online", ()=>{ isOnline = true; updateNetStatus(); showToast("تم استعادة الاتصال"); if(currentUserKey) syncCustomers(); });
     window.addEventListener("offline", ()=>{ isOnline = false; updateNetStatus(); showToast("وضع عدم الاتصال - البيانات محلية"); });
 
     /* ===================== INDEXEDDB ===================== */
     let idbDB = null;
     function initIDB(){
-        return new Promise((res,rej)=>{
-            const r = indexedDB.open("TailorAppDB", 4);
-            r.onerror = ()=>rej(r.error);
-            r.onsuccess = ()=>{ idbDB = r.result; res(); };
-            r.onupgradeneeded = (e)=>{
-                const d = e.target.result;
-                if(!d.objectStoreNames.contains("customers")) d.createObjectStore("customers", {keyPath:"name"});
-                if(!d.objectStoreNames.contains("searchCounts")) d.createObjectStore("searchCounts", {keyPath:"name"});
-                if(!d.objectStoreNames.contains("logs")) d.createObjectStore("logs", {autoIncrement:true});
-                if(!d.objectStoreNames.contains("appUsers")) d.createObjectStore("appUsers", {keyPath:"key"});
-                if(!d.objectStoreNames.contains("trash")) d.createObjectStore("trash", {keyPath:"tk"});
-                if(!d.objectStoreNames.contains("outbox")) d.createObjectStore("outbox", {keyPath:"id"});
-            };
+        if(idbDB) return Promise.resolve();
+        return new Promise((res)=>{
+            try{
+                const r = indexedDB.open("TailorAppDB", 4);
+                r.onerror = ()=>res();
+                r.onsuccess = ()=>{ idbDB = r.result; res(); };
+                r.onupgradeneeded = (e)=>{
+                    const d = e.target.result;
+                    if(!d.objectStoreNames.contains("customers")) d.createObjectStore("customers", {keyPath:"name"});
+                    if(!d.objectStoreNames.contains("searchCounts")) d.createObjectStore("searchCounts", {keyPath:"name"});
+                    if(!d.objectStoreNames.contains("logs")) d.createObjectStore("logs", {autoIncrement:true});
+                    if(!d.objectStoreNames.contains("appUsers")) d.createObjectStore("appUsers", {keyPath:"key"});
+                    if(!d.objectStoreNames.contains("trash")) d.createObjectStore("trash", {keyPath:"tk"});
+                    if(!d.objectStoreNames.contains("outbox")) d.createObjectStore("outbox", {keyPath:"id"});
+                };
+            }catch(e){ res(); }
         });
     }
     async function idbPut(store, data){
         if(!idbDB) return;
-        const tx = idbDB.transaction(store, "readwrite");
-        tx.objectStore(store).put(data);
-        return new Promise((res,rej)=>{ tx.oncomplete=res; tx.onerror=rej; });
+        try{
+            const tx = idbDB.transaction(store, "readwrite");
+            tx.objectStore(store).put(data);
+            return new Promise((res)=>{ tx.oncomplete=res; tx.onerror=res; });
+        }catch(e){}
     }
     async function idbDel(store, key){
         if(!idbDB) return;
-        const tx = idbDB.transaction(store, "readwrite");
-        tx.objectStore(store).delete(key);
-        return new Promise((res,rej)=>{ tx.oncomplete=res; tx.onerror=rej; });
+        try{
+            const tx = idbDB.transaction(store, "readwrite");
+            tx.objectStore(store).delete(key);
+            return new Promise((res)=>{ tx.oncomplete=res; tx.onerror=res; });
+        }catch(e){}
     }
     async function idbGetAll(store){
         if(!idbDB) return [];
-        return new Promise((res,rej)=>{
-            const r = [];
-            idbDB.transaction(store).objectStore(store).openCursor().onsuccess = (e)=>{
-                const c = e.target.result;
-                if(c){ r.push(c.value); c.continue(); } else res(r);
-            };
-        });
+        try{
+            return await new Promise((res)=>{
+                const r = [];
+                const req = idbDB.transaction(store).objectStore(store).openCursor();
+                req.onsuccess = (e)=>{
+                    const c = e.target.result;
+                    if(c){ r.push(c.value); c.continue(); } else res(r);
+                };
+                req.onerror = ()=>res([]);
+            });
+        }catch(e){ return []; }
+    }
+    function withTimeout(promise, ms, fallbackValue){
+        return Promise.race([
+            promise.catch(()=>fallbackValue),
+            new Promise((resolve)=>setTimeout(()=>resolve(fallbackValue), ms))
+        ]);
     }
 
     /* ===================== LOGS ===================== */
     async function addLog(message, action){
         const entry = { user: currentUser || "غير معروف", message: message || "-", time: new Date().toLocaleString("ar-EG"), dateKey: new Date().toLocaleDateString("ar-EG"), ts: Date.now(), action: action||"" };
-        entry.id = "L"+Date.now().toString(36)+Math.random().toString(36).slice(2,5); await fbq("set","logs/"+entry.id,entry);
+        entry.id = "L"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
         logsData.push(entry);
         await idbPut("logs", entry);
+        await fbq("set","logs/"+entry.id,entry);
     }
 
     /* ===================== MAIN PAGE ===================== */
@@ -266,35 +315,51 @@
 
     /* ===================== SYNC ===================== */
     async function syncCustomers(){
-        document.getElementById("loader").classList.remove("hidden");
-        await initIDB();
-        if(!isOnline){
-            const cached = await idbGetAll("customers");
+        showLoader(3500);
+        await withTimeout(initIDB(), 1200, null);
+        const cached = await withTimeout(idbGetAll("customers"), 1200, []);
+        if(cached.length){
             localData = cached.filter(i=>i && i.name);
             localData.sort((a,b)=>a.name.localeCompare(b.name,"ar"));
-            const sc = await idbGetAll("searchCounts");
+            const sc = await withTimeout(idbGetAll("searchCounts"), 1000, []);
             searchCounts = {}; sc.forEach(s=>searchCounts[s.name]=s.count);
-            buildMainPage(); renderCustomers(localData);
-            document.getElementById("loader").classList.add("hidden");
+            if(!document.getElementById("customerList")) buildMainPage();
+            renderCustomers(localData);
+        }
+
+        if(!isOnline){
+            if(!document.getElementById("customerList")) buildMainPage();
+            renderCustomers(localData);
+            hideLoader();
             return;
         }
-        db.ref("customers").off("value"); db.ref("customers").on("value", async (snapshot)=>{
-            if((await idbGetAll("outbox")).length){ flushOutbox(); document.getElementById("loader").classList.add("hidden"); return; }
-            const data = snapshot.val() || {};
-            localData = Object.values(data).filter(i=>i && i.name);
-            localData.sort((a,b)=>a.name.localeCompare(b.name,"ar"));
-            for(const c of await idbGetAll("customers")) if(!localData.some(x=>x.name===c.name)) await idbDel("customers", c.name);
-            for(const c of localData) await idbPut("customers", c);
-            const scSnap = await db.ref("searchCounts").once("value");
-            const scVal = scSnap.val() || {};
-            searchCounts = scVal;
-            for(const k in scVal) await idbPut("searchCounts", {name:k, count:scVal[k]});
-            if(document.getElementById("searchInput")){
-                searchCustomers(document.getElementById("searchInput").value);
-            } else { buildMainPage(); renderCustomers(localData); }
-            document.getElementById("loader").classList.add("hidden");
-            autoBackup();
-        });
+
+        try{
+            db.ref("customers").off("value");
+            db.ref("customers").on("value", async (snapshot)=>{
+                try{
+                    const data = snapshot.val() || {};
+                    localData = Object.values(data).filter(i=>i && i.name);
+                    localData.sort((a,b)=>a.name.localeCompare(b.name,"ar"));
+                    for(const c of await idbGetAll("customers")) if(!localData.some(x=>x.name===c.name)) await idbDel("customers", c.name);
+                    for(const c of localData) await idbPut("customers", c);
+                    const scSnap = await withTimeout(db.ref("searchCounts").once("value"), 2000, null);
+                    const scVal = (scSnap && scSnap.val()) || {};
+                    searchCounts = scVal;
+                    for(const k in scVal) await idbPut("searchCounts", {name:k, count:scVal[k]});
+                    if(!document.getElementById("customerList")) buildMainPage();
+                    if(document.getElementById("searchInput")){
+                        searchCustomers(document.getElementById("searchInput").value);
+                    } else { renderCustomers(localData); }
+                    const pending = await idbGetAll("outbox");
+                    if(pending.length) flushOutbox();
+                    autoBackup();
+                }catch(e){}
+                finally{ hideLoader(); }
+            }, ()=>{ hideLoader(); });
+        }catch(e){
+            hideLoader();
+        }
     }
 
     /* ===================== RENDER LIST ===================== */
@@ -611,7 +676,6 @@
             }catch(e){ logs = logsData.slice().reverse(); }
         } else { logs = logsData.slice().reverse(); }
 
-        // Group by date
         const grouped = {};
         logs.forEach(log=>{
             const date = log.dateKey || (log.time ? log.time.split('،')[0] : 'غير محدد');
@@ -683,7 +747,6 @@
         if(!confirm(`هل تريد حذف سجلات ${selected.length} يوم/أيام؟`)) return;
 
         for(const section of selected){
-            const date = section.dataset.day;
             const logsInDay = section.querySelectorAll('.log-item');
             for(const item of logsInDay){
                 const btn = item.querySelector('button[onclick^="deleteSingleLog"]');
@@ -707,16 +770,17 @@
 
     /* ===================== USER MANAGEMENT ===================== */
     async function loadStoredUsers(){
-        let appUsers = [];
+        let appUsers = await withTimeout(idbGetAll("appUsers"), 1000, []);
         if(isOnline){
             try{
-                const snap = await db.ref("appUsers").once("value");
-                const val = snap.val() || {};
-                appUsers = Object.keys(val).map(k=>({key:k,...val[k]}));
-            }catch(e){ appUsers = await idbGetAll("appUsers"); }
-        } else { appUsers = await idbGetAll("appUsers"); }
+                const snap = await withTimeout(db.ref("appUsers").once("value"), 1800, null);
+                const val = (snap && snap.val()) || {};
+                const remoteUsers = Object.keys(val).map(k=>({key:k,...val[k]}));
+                if(remoteUsers.length) appUsers = remoteUsers;
+            }catch(e){}
+        }
         appUsers.forEach(u=>{
-            if(u.key) USERS[u.key] = { pass: u.pass, name: u.name, role: u.role };
+            if(u && u.key) USERS[u.key] = { pass: u.pass, name: u.name, role: u.role };
         });
         return appUsers;
     }
@@ -918,7 +982,6 @@
         const target = document.querySelector("#captureArea");
         if(!target){ showToast("خطأ في التقاط الصورة"); return; }
         html2canvas(target, {backgroundColor:"#111827", scale:2}).then(canvas=>{
-            const link = document.createElement('a');
             saveFile(`${name}_مقاسات.png`, canvas.toDataURL('image/png').split(',')[1], 'image/png');
             addLog(`حفظ كارت مقاسات كصورة: ${name}`);
             showToast("تم حفظ الصورة");
@@ -1026,18 +1089,20 @@
         flushOutbox();
     }
     async function flushOutbox(){
-        if(flushing || !isOnline) return; flushing = true; let n = 0;
+        if(flushing || !isOnline) return; flushing = true;
         try{
             const ops = (await idbGetAll("outbox")).sort((a,b)=>a.id<b.id?-1:1);
             for(const o of ops){
                 const r = db.ref(o.path);
-                if(o.op==="set") await r.set(o.val); else if(o.op==="update") await r.update(o.val); else await r.remove();
-                await idbDel("outbox", o.id); n++;
+                if(o.op==="set") await withTimeout(r.set(o.val), 3000, null);
+                else if(o.op==="update") await withTimeout(r.update(o.val), 3000, null);
+                else await withTimeout(r.remove(), 3000, null);
+                await idbDel("outbox", o.id);
             }
         }catch(e){} finally{ flushing = false; }
     }
-    db.ref(".info/connected").on("value", s=>{ isOnline = !!s.val(); updateNetStatus(); if(isOnline) flushOutbox(); });
-    if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    db.ref(".info/connected").on("value", s=>{ isOnline = navigator.onLine && !!s.val(); updateNetStatus(); if(isOnline) flushOutbox(); });
+    if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 
     /* ===================== SERVICE WORKER ===================== */
     const isNative = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
@@ -1047,8 +1112,8 @@
     (async function initApp(){
         updateNetStatus();
         lucide.createIcons();
-        await initIDB();
-        await loadStoredUsers();
+        await withTimeout(initIDB(), 1200, null);
+        await withTimeout(loadStoredUsers(), 1500, []);
         const savedUser = localStorage.getItem("rememberedUser");
         if(savedUser && USERS[savedUser]){
             activateSession(savedUser, false);
