@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f172a">
+    <title>نظام المهندس 2026 | BY E2</title>
+
+    <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0f172a"><link rel="apple-touch-icon" href="icons/icon-192.png"><link rel="stylesheet" href="assets/app.css">
+    <script src="assets/lucide.min.js"></script>
+    <script src="assets/xlsx.full.min.js"></script>
+    <script src="assets/html2canvas.min.js"></script>
+    <script src="assets/firebase-app.js"></script>
+    <script src="assets/firebase-database.js"></script>
+
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box;font-family:'Cairo',sans-serif;}
+        body{background:#0f172a;color:white;overflow-x:hidden;min-height:100vh;}
+        .glass{background:rgba(255,255,255,0.05);backdrop-filter:blur(15px);border:1px solid rgba(255,255,255,0.08);}
+        .main-gradient{background:linear-gradient(135deg,#1e1b4b 0%,#312e81 35%,#4f46e5 100%);}
+        .input-dark{width:100%;padding:16px;background:#1e293b;border:1px solid #334155;border-radius:16px;color:white;outline:none;font-weight:700;transition:.3s;}
+        .input-dark:focus{border-color:#6366f1;box-shadow:0 0 0 4px rgba(99,102,241,.15);}
+        .btn-primary{width:100%;padding:16px;background:#4f46e5;border:none;border-radius:16px;color:white;font-weight:900;cursor:pointer;transition:.3s;}
+        .btn-primary:hover{background:#4338ca;transform:translateY(-2px);}
+        .btn-primary:disabled{opacity:.5;cursor:not-allowed;transform:none;}
+        .card-dark{background:#111827;border:1px solid #1f2937;border-radius:22px;}
+        .logo-box{width:90px;height:90px;border-radius:30px;background:linear-gradient(135deg,#4f46e5,#7c3aed);display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:900;box-shadow:0 20px 40px rgba(79,70,229,.4);}
+        ::-webkit-scrollbar{width:8px;}
+        ::-webkit-scrollbar-thumb{background:#4f46e5;border-radius:20px;}
+        #toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#4f46e5;padding:14px 30px;border-radius:30px;font-weight:800;z-index:99999;opacity:0;transition:.3s;pointer-events:none;}
+        #toast.show{opacity:1;}
+        .badge{display:inline-block;padding:4px 12px;border-radius:8px;font-size:12px;font-weight:700;}
+        .badge-admin{background:rgba(239,68,68,.2);color:#f87171;}
+        .badge-super{background:rgba(245,158,11,.2);color:#fbbf24;}
+        .badge-user{background:rgba(34,197,94,.2);color:#4ade80;}
+        @keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:.4}}
+        .dot-pulse{animation:pulse-dot 1.5s infinite;}
+        .log-day-header{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#1e293b;border-radius:12px;margin-bottom:8px;cursor:pointer;}
+        .log-day-header:hover{background:#334155;}
+        .log-checkbox{width:18px;height:18px;accent-color:#4f46e5;cursor:pointer;}
+        .log-item{padding:10px 16px;border-bottom:1px solid #1f2937;font-size:14px;}
+        .log-item:last-child{border-bottom:none;}
+        .log-time{font-size:12px;color:#64748b;margin-top:2px;}
+        .day-section{margin-bottom:16px;}
+    </style>
+<base target="_blank">
+</head>
+<body>
+    <div id="backupBanner" class="hidden fixed bottom-24 inset-x-4 z-[9998] bg-amber-600 rounded-2xl p-4 flex items-center justify-between gap-3 font-bold"><span>⏰ عدّى أسبوع على آخر نسخة احتياطية (ملف JSON)</span><button onclick="backupJSON()" class="bg-white text-amber-700 px-4 py-2 rounded-xl font-black">تحميل الآن</button></div>
+    <div id="toast">تمت العملية بنجاح</div>
+
+    <!-- LOGIN -->
+    <section id="loginPage" class="fixed inset-0 flex items-center justify-center p-5 main-gradient z-50">
+        <div class="glass rounded-[40px] p-8 w-full max-w-md text-center">
+            <div class="logo-box mx-auto mb-6">E2</div>
+            <h1 class="text-3xl font-black mb-2">نظام المهندس 2026</h1>
+            <p class="text-indigo-200 text-sm mb-8">Developed By E2</p>
+            <div class="space-y-4">
+                <input id="username" type="text" placeholder="اسم المستخدم" class="input-dark" autocomplete="off">
+                <input id="password" type="password" placeholder="كلمة المرور" class="input-dark" autocomplete="off">
+                <button onclick="handleLogin()" class="btn-primary">تسجيل الدخول</button>
+            </div>
+            <p class="text-xs text-indigo-300 mt-6">💪 El-PoP 😎</p>
+        </div>
+    </section>
+
+    <!-- LOADER -->
+    <section id="loader" class="fixed inset-0 bg-slate-950 flex items-center justify-center hidden z-50">
+        <div class="text-center">
+            <div class="animate-spin rounded-full h-20 w-20 border-b-4 border-indigo-500 mx-auto mb-5"></div>
+            <p class="font-bold">جاري تحميل البيانات...</p>
+        </div>
+    </section>
+
+    <!-- APP -->
+    <div id="app" class="hidden min-h-screen pb-24">
+        <header class="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-lg border-b border-slate-800">
+            <div class="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-2xl bg-indigo-600 flex items-center justify-center font-black text-xl">E</div>
+                    <div>
+                        <h2 class="font-black">نظام المهندس</h2>
+                        <p id="loggedUser" class="text-xs text-slate-400">...</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <div id="internetIndicator" class="w-3 h-3 rounded-full bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.6)] transition-all duration-300 dot-pulse" title="حالة الاتصال"></div>
+                    <button onclick="openDashboard()" class="w-11 h-11 rounded-xl bg-slate-800 flex items-center justify-center hover:bg-slate-700 transition" title="لوحة التحكم">
+                        <i data-lucide="sliders" class="w-5 h-5"></i>
+                    </button>
+                    <button onclick="openAddForm()" class="w-11 h-11 rounded-xl bg-indigo-600 flex items-center justify-center hover:bg-indigo-500 transition" title="إضافة عميل">
+                        <i data-lucide="plus" class="w-5 h-5"></i>
+                    </button>
+                    <button onclick="syncCustomers()" class="w-11 h-11 rounded-xl bg-slate-800 flex items-center justify-center hover:bg-slate-700 transition" title="مزامنة">
+                        <i data-lucide="refresh-cw" class="w-5 h-5"></i>
+                    </button>
+                    <button onclick="handleLogout()" class="w-11 h-11 rounded-xl bg-slate-800 flex items-center justify-center hover:bg-red-900 transition" title="خروج">
+                        <i data-lucide="log-out" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+        <main id="mainContainer"></main>
+    </div>
+
+    <!-- DETAILS MODAL -->
+    <div id="detailsModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="card-dark w-full max-w-2xl p-6 relative max-h-[90vh] overflow-y-auto">
+            <button onclick="closeDetails()" class="absolute left-4 top-4 w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center font-bold z-10 hover:bg-slate-700">✕</button>
+            <div id="detailsContent" class="mt-6"></div>
+        </div>
+    </div>
+
+    <script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyBhNZQ-VyLcwqJSwF2pTDMa5ItAd5muO1s",
+        authDomain: "tailorsystem-9d160.firebaseapp.com",
+        databaseURL: "https://tailorsystem-9d160-default-rtdb.firebaseio.com",
+        projectId: "tailorsystem-9d160"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let currentUser = "", currentUserKey = "";
+    let isAdmin = false, isSuper = false;
+    let localData = [], searchCounts = {}, logsData = [];
+    let currentEditingName = "";
+    let isOnline = navigator.onLine;
+
+    const USERS = {
+        ehab: { pass: "e171999", name: "🤵 المطور إيهاب", role: "admin" },
+        enal: { pass: "e011",    name: "👨‍💼 المهندس إينال", role: "supervisor" },
+        sossana:{ pass: "s972000",name: "🌙 القمر سوسو", role: "user" },
+        marleen:{ pass: "m1810",  name: "👩‍🏫 الميس ميرو", role: "user" }
+    };
+
+    function canDelete()     { return currentUserKey === "ehab" || currentUserKey === "enal"; }
+    function canDashboard()  { return currentUserKey === "ehab"; }
+    function canExport()     { return currentUserKey === "ehab"; }
+    function canImport()     { return currentUserKey === "ehab"; }
+    function canDeleteLog()  { return currentUserKey === "ehab"; }
+    function canManageUsers(){ return currentUserKey === "ehab"; }
+
+    function showToast(msg){
+        const t = document.getElementById("toast");
+        t.innerText = msg; t.classList.add("show");
+        setTimeout(()=>t.classList.remove("show"), 3000);
+    }
+
+    function handleLogin(){
+        const u = document.getElementById("username").value.trim().toLowerCase();
+        const p = document.getElementById("password").value.trim();
+        const lk = +localStorage.getItem("lockUntil")||0;
+        if(Date.now()<lk){ alert(`تم قفل الدخول مؤقتاً. حاول بعد ${Math.ceil((lk-Date.now())/60000)} دقيقة`); return; }
+        if(USERS[u] && USERS[u].pass === p){
+            localStorage.removeItem("loginFails"); backupChecked=false; resetIdle();
+            currentUserKey = u;
+            currentUser = USERS[u].name;
+            isAdmin = (u === "ehab");
+            isSuper = (u === "enal");
+            document.getElementById("loginPage").classList.add("hidden");
+            document.getElementById("app").classList.remove("hidden");
+            document.getElementById("loggedUser").innerHTML = `${currentUser} <span class="badge ${isAdmin?'badge-admin':isSuper?'badge-super':'badge-user'}">${isAdmin?'إداري':isSuper?'مشرف':'مستخدم'}</span>`;
+            showToast("تم تسجيل الدخول");
+            syncCustomers();
+            addLog(`تسجيل دخول: ${currentUser}`);
+        } else {
+            const f=(+localStorage.getItem("loginFails")||0)+1;
+            if(f>=5){ localStorage.setItem("lockUntil",Date.now()+300000); localStorage.removeItem("loginFails"); alert("5 محاولات خاطئة: تم قفل الدخول 5 دقائق"); }
+            else { localStorage.setItem("loginFails",f); alert(`بيانات الدخول غير صحيحة (تبقّى ${5-f} محاولات)`); }
+        }
+    }
+    function handleLogout(){
+        addLog(`تسجيل خروج: ${currentUser}`);
+        clearTimeout(idleT); document.getElementById("backupBanner").classList.add("hidden"); document.getElementById("password").value="";
+        currentUser = ""; currentUserKey = "";
+        document.getElementById("app").classList.add("hidden");
+        document.getElementById("loginPage").classList.remove("hidden");
+    }
+
+    function updateNetStatus(){
+        const el = document.getElementById("internetIndicator");
+        if(isOnline){ el.className = "w-3 h-3 rounded-full bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.6)] transition-all duration-300 dot-pulse"; el.title = "متصل بالإنترنت"; }
+        else { el.className = "w-3 h-3 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.6)] transition-all duration-300"; el.title = "غير متصل (وضع عدم الاتصال)"; }
+    }
+    window.addEventListener("online", ()=>{ isOnline = navigator.onLine; updateNetStatus(); showToast("تم استعادة الاتصال"); syncCustomers(); });
+    window.addEventListener("offline", ()=>{ isOnline = false; updateNetStatus(); showToast("وضع عدم الاتصال - البيانات محلية"); });
+
+    /* ===================== INDEXEDDB ===================== */
+    let idbDB = null;
+    function initIDB(){
+        return new Promise((res,rej)=>{
+            const r = indexedDB.open("TailorAppDB", 4);
+            r.onerror = ()=>rej(r.error);
+            r.onsuccess = ()=>{ idbDB = r.result; res(); };
+            r.onupgradeneeded = (e)=>{
+                const d = e.target.result;
+                if(!d.objectStoreNames.contains("customers")) d.createObjectStore("customers", {keyPath:"name"});
+                if(!d.objectStoreNames.contains("searchCounts")) d.createObjectStore("searchCounts", {keyPath:"name"});
+                if(!d.objectStoreNames.contains("logs")) d.createObjectStore("logs", {autoIncrement:true});
+                if(!d.objectStoreNames.contains("appUsers")) d.createObjectStore("appUsers", {keyPath:"key"});
+                if(!d.objectStoreNames.contains("trash")) d.createObjectStore("trash", {keyPath:"tk"});
+                if(!d.objectStoreNames.contains("outbox")) d.createObjectStore("outbox", {keyPath:"id"});
+            };
+        });
+    }
+    async function idbPut(store, data){
+        if(!idbDB) return;
+        const tx = idbDB.transaction(store, "readwrite");
+        tx.objectStore(store).put(data);
+        return new Promise((res,rej)=>{ tx.oncomplete=res; tx.onerror=rej; });
+    }
+    async function idbDel(store, key){
+        if(!idbDB) return;
+        const tx = idbDB.transaction(store, "readwrite");
+        tx.objectStore(store).delete(key);
+        return new Promise((res,rej)=>{ tx.oncomplete=res; tx.onerror=rej; });
+    }
+    async function idbGetAll(store){
+        if(!idbDB) return [];
+        return new Promise((res,rej)=>{
+            const r = [];
+            idbDB.transaction(store).objectStore(store).openCursor().onsuccess = (e)=>{
+                const c = e.target.result;
+                if(c){ r.push(c.value); c.continue(); } else res(r);
+            };
+        });
+    }
+
+    /* ===================== LOGS ===================== */
+    async function addLog(message, action){
+        const entry = { user: currentUser || "غير معروف", message: message || "-", time: new Date().toLocaleString("ar-EG"), dateKey: new Date().toLocaleDateString("ar-EG"), ts: Date.now(), action: action||"" };
+        entry.id = "L"+Date.now().toString(36)+Math.random().toString(36).slice(2,5); await fbq("set","logs/"+entry.id,entry);
+        logsData.push(entry);
+        await idbPut("logs", entry);
+    }
+
+    /* ===================== MAIN PAGE ===================== */
+    function buildMainPage(){
+        document.getElementById("mainContainer").innerHTML = `
+            <div class="max-w-6xl mx-auto p-4">
+                <div class="mb-6 relative">
+                    <input id="searchInput" type="text" placeholder="ابحث باسم العميل أو رقم الهاتف..." class="input-dark pl-12" oninput="searchCustomers(this.value)">
+                    <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 w-5 h-5"></i>
+                </div>
+                <div id="customerCounter" class="mb-4 text-slate-400 text-sm font-bold">عدد العملاء: 0</div>
+                <div id="customerList" class="grid gap-4"></div>
+            </div>
+        `;
+        lucide.createIcons();
+    }
+
+    /* ===================== SYNC ===================== */
+    async function syncCustomers(){
+        document.getElementById("loader").classList.remove("hidden");
+        await initIDB();
+        if(!isOnline){
+            const cached = await idbGetAll("customers");
+            localData = cached.filter(i=>i && i.name);
+            localData.sort((a,b)=>a.name.localeCompare(b.name,"ar"));
+            const sc = await idbGetAll("searchCounts");
+            searchCounts = {}; sc.forEach(s=>searchCounts[s.name]=s.count);
+            buildMainPage(); renderCustomers(localData);
+            document.getElementById("loader").classList.add("hidden");
+            return;
+        }
+        db.ref("customers").off("value"); db.ref("customers").on("value", async (snapshot)=>{
+            if((await idbGetAll("outbox")).length){ flushOutbox(); document.getElementById("loader").classList.add("hidden"); return; }
+            const data = snapshot.val() || {};
+            localData = Object.values(data).filter(i=>i && i.name);
+            localData.sort((a,b)=>a.name.localeCompare(b.name,"ar"));
+            for(const c of await idbGetAll("customers")) if(!localData.some(x=>x.name===c.name)) await idbDel("customers", c.name);
+            for(const c of localData) await idbPut("customers", c);
+            const scSnap = await db.ref("searchCounts").once("value");
+            const scVal = scSnap.val() || {};
+            searchCounts = scVal;
+            for(const k in scVal) await idbPut("searchCounts", {name:k, count:scVal[k]});
+            if(document.getElementById("searchInput")){
+                searchCustomers(document.getElementById("searchInput").value);
+            } else { buildMainPage(); renderCustomers(localData); }
+            document.getElementById("loader").classList.add("hidden");
+            autoBackup();
+        });
+    }
+
+    /* ===================== RENDER LIST ===================== */
+    function renderCustomers(list){
+        const container = document.getElementById("customerList");
+        const counter = document.getElementById("customerCounter");
+        if(!container || !counter) return;
+        counter.innerText = `عدد العملاء : ${list.length}`;
+        if(list.length === 0){
+            container.innerHTML = `<div class="card-dark p-12 text-center"><i data-lucide="users" class="w-16 h-16 mx-auto mb-4 text-slate-600"></i><h3 class="font-black text-lg">لا يوجد عملاء حالياً</h3></div>`;
+            lucide.createIcons(); return;
+        }
+        container.innerHTML = "";
+        list.forEach(c=>{
+            const card = document.createElement("div");
+            card.className = "card-dark p-5 cursor-pointer hover:border-indigo-500 transition";
+            card.innerHTML = `
+                <div class="flex justify-between items-center">
+                    <div class="flex items-center gap-4">
+                        <div class="w-14 h-14 rounded-2xl bg-indigo-600 flex items-center justify-center font-black text-xl">${c.name.charAt(0)}</div>
+                        <div>
+                            <h3 class="font-black text-lg">${c.name}</h3>
+                            <p class="text-slate-400 text-sm">${c.phone || "بدون هاتف"}</p>
+                        </div>
+                    </div>
+                    <div><i data-lucide="chevron-left" class="text-slate-500"></i></div>
+                </div>
+            `;
+            card.onclick = ()=>showCustomerDetails(c);
+            container.appendChild(card);
+        });
+        lucide.createIcons();
+    }
+
+    /* ===================== SEARCH ===================== */
+    function searchCustomers(keyword){
+        const val = norm(keyword);
+        if(!val){ renderCustomers(localData); return; }
+        renderCustomers(localData.filter(c=> norm(c.name).includes(val) || norm(c.phone).includes(val)));
+    }
+
+    /* ===================== VIEW DETAILS ===================== */
+    async function showCustomerDetails(customer){
+        await increaseViewCount(customer);
+        const si = document.getElementById("searchInput");
+        if(si && si.value.trim()){
+            searchCounts[customer.name] = (searchCounts[customer.name]||0)+1;
+            await fbq("set","searchCounts/"+fbKey(customer.name),searchCounts[customer.name]);
+            idbPut("searchCounts", {name:customer.name, count:searchCounts[customer.name]});
+        }
+        showToast("تم فتح بيانات العميل");
+        const content = document.getElementById("detailsContent");
+        content.innerHTML = `
+            <div id="captureArea" class="bg-[#111827] p-4 rounded-2xl">
+                <div id="photoHeader" class="flex justify-between items-center mb-6 pb-4 border-b border-slate-800">
+                    <div>
+                        <h2 class="text-3xl font-black text-white mb-1">${customer.name}</h2>
+                        <p class="text-indigo-400 text-sm font-bold">كارت المقاسات الذكي</p>
+                    </div>
+                    <div class="w-12 h-12 rounded-2xl bg-indigo-600 flex items-center justify-center font-black text-xl text-white shadow-lg">E</div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    ${createField("الهاتف", customer.phone)}
+                    ${createField("العنوان", customer.country)}
+                    ${createField("الطول", customer.length)}
+                    ${createField("الكم", customer.sleeve)}
+                    ${createField("السدر", customer.seder)}
+                    ${createField("القبة", customer.qubba)}
+                    ${createField("الديل", customer.tail)}
+                    ${createField("اللياقة", customer.collar)}
+                    ${createField("السفرة", customer.sufra)}
+                </div>
+                <div class="mt-4">${createField("ملاحظات", customer.notes)}</div>
+            </div>
+            <div id="actionButtons" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-8">
+                <a href="tel:${customer.phone||''}" class="bg-green-600 p-3 rounded-xl text-center font-black text-white hover:bg-green-700 transition">اتصال</a>
+                <button onclick="openEditForm('${customer.name}')" class="bg-blue-600 p-3 rounded-xl font-black text-white hover:bg-blue-700 transition">تعديل</button>
+                ${canDelete()?`<button onclick="handleDeleteCustomer('${customer.name}')" class="bg-red-600 p-3 rounded-xl font-black text-white hover:bg-red-700 transition">حذف</button>`:''}
+                <button onclick="saveCardImage('${customer.name}')" class="bg-indigo-600 p-3 rounded-xl font-black text-white hover:bg-indigo-700 transition">صورة</button>
+            </div>
+        `;
+        document.getElementById("detailsModal").classList.remove("hidden");
+    }
+    function createField(title, value){ if(!value) return ""; return `<div class="bg-slate-800 p-4 rounded-2xl"><p class="text-xs text-slate-400 mb-1">${title}</p><p class="font-black text-white">${value}</p></div>`; }
+    function closeDetails(){ document.getElementById("detailsModal").classList.add("hidden"); }
+    async function increaseViewCount(c){
+        const v = (c.viewCount||0)+1;
+        c.viewCount = v;
+        await fbq("update","customers/"+fbKey(c.name),{viewCount:v});
+        await idbPut("customers", c);
+    }
+
+    /* ===================== UNIQUE NAME ===================== */
+    function getUniqueName(name){
+        const base = name.trim();
+        const exists = localData.filter(c => c.name === base);
+        if(exists.length === 0) return base;
+        let i = 2;
+        while(localData.some(c => c.name === `${base} ${i}`)) i++;
+        return `${base} ${i}`;
+    }
+
+    /* ===================== ADD FORM ===================== */
+    function openAddForm(){
+        document.getElementById("detailsContent").innerHTML = `
+            <h2 class="text-2xl font-black mb-6">إضافة عميل جديد</h2>
+            <form onsubmit="saveCustomer(event)">
+                <div class="grid gap-4 max-h-[60vh] overflow-y-auto p-1">
+                    <input id="f_name" class="input-dark" placeholder="اسم العميل الكامل *" required>
+                    <input id="f_phone" class="input-dark" placeholder="رقم الهاتف">
+                    <input id="f_country" class="input-dark" placeholder="العنوان">
+                    <input id="f_length" class="input-dark" placeholder="الطول">
+                    <input id="f_sleeve" class="input-dark" placeholder="الكم">
+                    <input id="f_seder" class="input-dark" placeholder="السدر">
+                    <input id="f_qubba" class="input-dark" placeholder="القبة">
+                    <input id="f_tail" class="input-dark" placeholder="الديل">
+                    <input id="f_collar" class="input-dark" placeholder="اللياقة">
+                    <input id="f_sufra" class="input-dark" placeholder="السفرة">
+                    <textarea id="f_notes" class="input-dark" placeholder="ملاحظات" rows="3"></textarea>
+                    <button class="btn-primary mt-2">حفظ العميل</button>
+                </div>
+            </form>
+        `;
+        document.getElementById("detailsModal").classList.remove("hidden");
+    }
+
+    async function saveCustomer(e){
+        e.preventDefault();
+        const rawName = document.getElementById("f_name").value.trim();
+        if(!rawName){ alert("اسم العميل مطلوب"); return; }
+        const ph = norm(document.getElementById("f_phone").value).replace(/\D/g,"");
+        const dup = ph.length>=7 ? localData.find(c=>norm(c.phone).replace(/\D/g,"")===ph) : null;
+        let name;
+        if(dup){
+            if(!confirm(`الرقم مسجّل للعميل "${dup.name}". تضيف مقاس جديد له؟\n(موافق = يُحفظ باسم مرقّم، إلغاء = رجوع للنموذج)`)) return;
+            name = getUniqueName(dup.name.replace(/ \d+$/,""));
+        } else name = getUniqueName(rawName);
+        const customer = {
+            name: name,
+            phone: document.getElementById("f_phone").value,
+            country: document.getElementById("f_country").value,
+            length: document.getElementById("f_length").value,
+            sleeve: document.getElementById("f_sleeve").value,
+            seder: document.getElementById("f_seder").value,
+            qubba: document.getElementById("f_qubba").value,
+            tail: document.getElementById("f_tail").value,
+            collar: document.getElementById("f_collar").value,
+            sufra: document.getElementById("f_sufra").value,
+            notes: document.getElementById("f_notes").value,
+            viewCount: 0,
+            createdBy: currentUser,
+            createdAt: new Date().toLocaleString("ar-EG"),
+            updatedAt: new Date().toLocaleString("ar-EG")
+        };
+        await fbq("set","customers/"+fbKey(name),customer);
+        await idbPut("customers", customer);
+        localData.push(customer);
+        await addLog(`إضافة عميل جديد: ${name}`,"add");
+        showToast("تم الحفظ بنجاح" + (name !== rawName ? ` (الاسم: ${name})` : ""));
+        closeDetails();
+        buildMainPage(); renderCustomers(localData);
+    }
+
+    /* ===================== EDIT FORM ===================== */
+    function openEditForm(name){
+        const c = localData.find(x=>x.name === name);
+        if(!c) return;
+        currentEditingName = name;
+        document.getElementById("detailsContent").innerHTML = `
+            <h2 class="text-2xl font-black mb-6">تعديل بيانات العميل</h2>
+            <form onsubmit="handleUpdateCustomer(event)">
+                <div class="grid gap-4 max-h-[60vh] overflow-y-auto p-1">
+                    <input id="e_name" class="input-dark" value="${c.name}" required>
+                    <input id="e_phone" class="input-dark" value="${c.phone||''}" placeholder="رقم الهاتف">
+                    <input id="e_country" class="input-dark" value="${c.country||''}" placeholder="العنوان">
+                    <input id="e_length" class="input-dark" value="${c.length||''}" placeholder="الطول">
+                    <input id="e_sleeve" class="input-dark" value="${c.sleeve||''}" placeholder="الكم">
+                    <input id="e_seder" class="input-dark" value="${c.seder||''}" placeholder="السدر">
+                    <input id="e_qubba" class="input-dark" value="${c.qubba||''}" placeholder="القبة">
+                    <input id="e_tail" class="input-dark" value="${c.tail||''}" placeholder="الديل">
+                    <input id="e_collar" class="input-dark" value="${c.collar||''}" placeholder="اللياقة">
+                    <input id="e_sufra" class="input-dark" value="${c.sufra||''}" placeholder="السفرة">
+                    <textarea id="e_notes" class="input-dark" placeholder="ملاحظات" rows="3">${c.notes||''}</textarea>
+                    <button class="btn-primary mt-2">تحديث البيانات</button>
+                </div>
+            </form>
+        `;
+    }
+
+    async function handleUpdateCustomer(e){
+        e.preventDefault();
+        const newName = document.getElementById("e_name").value.trim();
+        const oldName = currentEditingName;
+        if(!newName){ alert("اسم العميل مطلوب"); return; }
+        if(newName!==oldName && localData.some(c=>c.name===newName)){ alert("الاسم موجود بالفعل. أضف رقماً مميزاً (مثل: محمد 2)"); return; }
+
+        const customer = {
+            name: newName,
+            phone: document.getElementById("e_phone").value,
+            country: document.getElementById("e_country").value,
+            length: document.getElementById("e_length").value,
+            sleeve: document.getElementById("e_sleeve").value,
+            seder: document.getElementById("e_seder").value,
+            qubba: document.getElementById("e_qubba").value,
+            tail: document.getElementById("e_tail").value,
+            collar: document.getElementById("e_collar").value,
+            sufra: document.getElementById("e_sufra").value,
+            notes: document.getElementById("e_notes").value,
+            updatedAt: new Date().toLocaleString("ar-EG"),
+            updatedBy: currentUser
+        };
+
+        const idx = localData.findIndex(c=>c.name===oldName);
+        if(idx>=0){
+            customer.viewCount = localData[idx].viewCount || 0;
+            customer.createdBy = localData[idx].createdBy;
+            customer.createdAt = localData[idx].createdAt;
+            localData[idx] = customer;
+        }
+
+        if(oldName !== newName) await fbq("remove","customers/"+fbKey(oldName));
+            await fbq("update","customers/"+fbKey(newName),customer);
+
+        await idbDel("customers", oldName);
+        await idbPut("customers", customer);
+        await addLog(`تعديل بيانات العميل: ${oldName} ${oldName!==newName?'إلى '+newName:''}`,"edit");
+        showToast("تم التحديث بنجاح");
+        closeDetails();
+        buildMainPage(); renderCustomers(localData);
+    }
+
+    async function handleDeleteCustomer(name){
+        if(!canDelete()){ showToast("ليس لديك صلاحية الحذف"); return; }
+        if(!confirm(`سيُنقل العميل "${name}" إلى سلة المحذوفات (30 يوم). متابعة؟`)) return;
+        const old = localData.find(x=>x.name===name);
+        if(old){
+            const t = JSON.parse(JSON.stringify({...old, deletedAt:Date.now(), deletedBy:currentUser, tk:Date.now().toString(36)+Math.random().toString(36).slice(2,6)}));
+            await fbq("set","trash/"+t.tk,t);
+            await idbPut("trash", t);
+        }
+        await fbq("remove","customers/"+fbKey(name));
+        await idbDel("customers", name);
+        localData = localData.filter(c=>c.name!==name);
+        await addLog(`حذف العميل: ${name}`,"delete");
+        closeDetails();
+        showToast("تم الحذف بنجاح");
+        buildMainPage(); renderCustomers(localData);
+    }
+
+    /* ===================== DASHBOARD ===================== */
+    async function openDashboard(){
+        if(!canDashboard()){ showToast("ليس لديك صلاحية الإدارة"); return; }
+        const total = localData.length;
+        const totalViews = localData.reduce((s,c)=>s+(c.viewCount||0),0);
+        const todayStr = new Date().toLocaleDateString("ar-EG");
+        const todayAdds = localData.filter(c=>c.createdAt && c.createdAt.includes(todayStr)).length;
+        const topSearched = Object.entries(searchCounts).sort((a,b)=>b[1]-a[1]).slice(0,10);
+
+        document.getElementById("detailsContent").innerHTML = `
+            <h2 class="text-3xl font-black mb-6">لوحة التحكم الإدارية</h2>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+                <div class="bg-slate-800 p-4 rounded-2xl text-center">
+                    <p class="text-slate-400 text-xs">إجمالي العملاء</p>
+                    <h3 class="text-2xl font-black">${total}</h3>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-2xl text-center">
+                    <p class="text-slate-400 text-xs">المشاهدات</p>
+                    <h3 class="text-2xl font-black">${totalViews}</h3>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-2xl text-center">
+                    <p class="text-slate-400 text-xs">إضافات اليوم</p>
+                    <h3 class="text-2xl font-black">${todayAdds}</h3>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-2xl text-center">
+                    <p class="text-slate-400 text-xs">مرات البحث</p>
+                    <h3 class="text-2xl font-black">${Object.values(searchCounts).reduce((a,b)=>a+b,0)}</h3>
+                </div>
+            </div>
+
+            <div class="mb-6">
+                <h3 class="text-xl font-black mb-3">أكثر 10 عملاء بحثاً</h3>
+                <div class="space-y-2 max-h-[30vh] overflow-y-auto p-1">
+                    ${topSearched.length===0?'<p class="text-slate-500 text-sm">لا توجد بيانات بحث بعد</p>':topSearched.map(([n,c],i)=>`
+                        <div class="bg-slate-800 rounded-2xl p-3 flex justify-between items-center">
+                            <span class="font-bold">#${i+1} ${n}</span>
+                            <span class="text-indigo-400 font-bold text-sm">${c} بحث</span>
+                        </div>
+                    `).join("")}
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="handleExportExcel()" class="bg-green-600 p-4 rounded-2xl font-black hover:bg-green-700 transition">تصدير Excel</button>
+                <button onclick="backupJSON()" class="bg-blue-600 p-4 rounded-2xl font-black hover:bg-blue-700 transition">نسخة JSON</button>
+                <button onclick="handleOpenImport()" class="bg-purple-600 p-4 rounded-2xl font-black hover:bg-purple-700 transition">استيراد Excel</button>
+                <button onclick="showLogs()" class="bg-orange-600 p-4 rounded-2xl font-black hover:bg-orange-700 transition">سجل العمليات</button>
+                <button onclick="openStaffStats()" class="bg-teal-600 p-4 rounded-2xl font-black hover:bg-teal-700 transition">نشاط الموظفين</button>
+                <button onclick="openTrash()" class="bg-slate-600 p-4 rounded-2xl font-black hover:bg-slate-500 transition">سلة المحذوفات</button>
+                <button onclick="openUserManagement()" class="bg-pink-600 p-4 rounded-2xl font-black hover:bg-pink-700 transition col-span-2">إدارة المستخدمين</button>
+            </div>
+            <input type="file" id="excelInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="importExcel(event)">
+        `;
+        document.getElementById("detailsModal").classList.remove("hidden");
+    }
+
+    /* ===================== LOGS BY DAY ===================== */
+    async function showLogs(){
+        let logs = [];
+        if(isOnline){
+            try{
+                const snap = await db.ref("logs").limitToLast(500).once("value");
+                const val = snap.val() || {};
+                logs = Object.keys(val).map(k=>({id:k,...val[k]})).reverse();
+            }catch(e){ logs = logsData.slice().reverse(); }
+        } else { logs = logsData.slice().reverse(); }
+
+        // Group by date
+        const grouped = {};
+        logs.forEach(log=>{
+            const date = log.dateKey || (log.time ? log.time.split('،')[0] : 'غير محدد');
+            if(!grouped[date]) grouped[date] = [];
+            grouped[date].push(log);
+        });
+
+        let html = `
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-black">سجل العمليات</h2>
+                <button onclick="deleteSelectedDays()" class="bg-red-600 px-4 py-2 rounded-xl font-black text-sm hover:bg-red-700 transition">حذف المحدد</button>
+            </div>
+            <div class="space-y-4 max-h-[60vh] overflow-y-auto p-1" id="logsContainer">
+        `;
+
+        for(const [date, dayLogs] of Object.entries(grouped)){
+            const dayId = 'day_' + (window.__d=(window.__d||0)+1);
+            html += `
+                <div class="day-section" data-day="${date}">
+                    <div class="log-day-header" onclick="toggleDay('${dayId}')">
+                        <input type="checkbox" class="log-checkbox" onclick="event.stopPropagation()" onchange="toggleDayCheck('${dayId}', this.checked)">
+                        <span class="font-black text-lg">📅 ${date}</span>
+                        <span class="text-slate-400 text-sm mr-auto">${dayLogs.length} حدث</span>
+                        <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform" id="icon_${dayId}"></i>
+                    </div>
+                    <div id="${dayId}" class="hidden space-y-1 pr-2">
+                        ${dayLogs.map(log=>`
+                            <div class="log-item bg-slate-800 rounded-xl">
+                                <div class="flex justify-between items-start gap-4">
+                                    <div class="flex-1">
+                                        <div class="font-bold text-indigo-400">${log.user||"غير معروف"}</div>
+                                        <div class="text-sm mt-1">${log.message||"-"}</div>
+                                        <div class="log-time">${log.time||"-"}</div>
+                                    </div>
+                                    ${canDeleteLog() && log.id?`<button onclick="deleteSingleLog('${log.id}')" class="text-red-500 hover:text-red-400 p-2 bg-slate-900 rounded-xl text-xs">حذف</button>`:''}
+                                </div>
+                            </div>
+                        `).join("")}
+                    </div>
+                </div>
+            `;
+        }
+        html += '</div>';
+        document.getElementById("detailsContent").innerHTML = html;
+        lucide.createIcons();
+    }
+
+    function toggleDay(dayId){
+        const el = document.getElementById(dayId);
+        const icon = document.getElementById('icon_'+dayId);
+        if(el.classList.contains('hidden')){
+            el.classList.remove('hidden');
+            if(icon) icon.style.transform = 'rotate(180deg)';
+        } else {
+            el.classList.add('hidden');
+            if(icon) icon.style.transform = 'rotate(0deg)';
+        }
+    }
+
+    function toggleDayCheck(dayId, checked){
+        const section = document.getElementById(dayId).closest('.day-section');
+        if(checked) section.dataset.selected = "true";
+        else delete section.dataset.selected;
+    }
+
+    async function deleteSelectedDays(){
+        const selected = document.querySelectorAll('.day-section[data-selected="true"]');
+        if(selected.length === 0){ showToast("لم تحدد أي يوم"); return; }
+        if(!confirm(`هل تريد حذف سجلات ${selected.length} يوم/أيام؟`)) return;
+
+        for(const section of selected){
+            const date = section.dataset.day;
+            // Delete all logs for this date
+            const logsInDay = section.querySelectorAll('.log-item');
+            for(const item of logsInDay){
+                const btn = item.querySelector('button[onclick^="deleteSingleLog"]');
+                if(btn){
+                    const id = btn.getAttribute('onclick').match(/'([^']+)'/)[1];
+                    await fbq("remove","logs/"+id);
+                }
+            }
+            section.remove();
+        }
+        showToast("تم حذف السجلات المحددة");
+    }
+
+    async function deleteSingleLog(id){
+        if(!canDeleteLog()){ showToast("ليس لديك صلاحية"); return; }
+        if(!confirm("حذف السجل؟")) return;
+        await fbq("remove","logs/"+id);
+        showToast("تم حذف السجل");
+        showLogs();
+    }
+
+    /* ===================== USER MANAGEMENT ===================== */
+    async function openUserManagement(){
+        if(!canManageUsers()){ showToast("ليس لديك صلاحية إدارة المستخدمين"); return; }
+
+        let appUsers = [];
+        if(isOnline){
+            try{
+                const snap = await db.ref("appUsers").once("value");
+                const val = snap.val() || {};
+                appUsers = Object.keys(val).map(k=>({key:k,...val[k]}));
+            }catch(e){ appUsers = await idbGetAll("appUsers"); }
+        } else { appUsers = await idbGetAll("appUsers"); }
+
+        // Add hardcoded users if not in DB
+        const hardcoded = [
+            {key:'ehab', name:'🤵 المطور إيهاب', pass:'e171999', role:'admin'},
+            {key:'enal', name:'👨‍💼 المهندس إينال', pass:'e011', role:'supervisor'},
+            {key:'sossana', name:'🌙 القمر سوسو', pass:'s972000', role:'user'},
+            {key:'marleen', name:'👩‍🏫 الميس ميرو', pass:'m1810', role:'user'}
+        ];
+        hardcoded.forEach(h=>{
+            if(!appUsers.find(u=>u.key===h.key)) appUsers.push(h);
+        });
+
+        document.getElementById("detailsContent").innerHTML = `
+            <h2 class="text-3xl font-black mb-6">إدارة المستخدمين</h2>
+            <div class="mb-6">
+                <button onclick="openAddUserForm()" class="bg-indigo-600 px-6 py-3 rounded-2xl font-black hover:bg-indigo-700 transition">+ إضافة مستخدم جديد</button>
+            </div>
+            <div class="space-y-3 max-h-[55vh] overflow-y-auto p-1">
+                ${appUsers.map(u=>`
+                    <div class="bg-slate-800 p-4 rounded-2xl flex justify-between items-center">
+                        <div>
+                            <div class="font-black text-lg">${u.name}</div>
+                            <div class="text-sm text-slate-400">${u.key} — <span class="badge ${u.role==='admin'?'badge-admin':u.role==='supervisor'?'badge-super':'badge-user'}">${u.role==='admin'?'إداري':u.role==='supervisor'?'مشرف':'مستخدم'}</span></div>
+                        </div>
+                        <div class="flex gap-2">
+                            <button onclick="openEditUserForm('${u.key}')" class="bg-blue-600 px-3 py-2 rounded-xl text-sm font-bold hover:bg-blue-700 transition">تعديل</button>
+                            <button onclick="deleteUser('${u.key}')" class="bg-red-600 px-3 py-2 rounded-xl text-sm font-bold hover:bg-red-700 transition">حذف</button>
+                        </div>
+                    </div>
+                `).join("")}
+            </div>
+        `;
+    }
+
+    function openAddUserForm(){
+        document.getElementById("detailsContent").innerHTML = `
+            <h2 class="text-2xl font-black mb-6">إضافة مستخدم جديد</h2>
+            <form onsubmit="saveNewUser(event)">
+                <div class="grid gap-4">
+                    <input id="u_key" class="input-dark" placeholder="اسم المستخدم (بالإنجليزية) *" required>
+                    <input id="u_name" class="input-dark" placeholder="الاسم المعروض *" required>
+                    <input id="u_pass" class="input-dark" placeholder="كلمة المرور *" required>
+                    <select id="u_role" class="input-dark">
+                        <option value="user">مستخدم عادي</option>
+                        <option value="supervisor">مشرف</option>
+                        <option value="admin">إداري</option>
+                    </select>
+                    <button class="btn-primary">حفظ المستخدم</button>
+                    <button type="button" onclick="openUserManagement()" class="bg-slate-700 p-3 rounded-xl font-bold hover:bg-slate-600 transition">رجوع</button>
+                </div>
+            </form>
+        `;
+    }
+
+    async function saveNewUser(e){
+        e.preventDefault();
+        const key = document.getElementById("u_key").value.trim().toLowerCase();
+        const name = document.getElementById("u_name").value.trim();
+        const pass = document.getElementById("u_pass").value.trim();
+        const role = document.getElementById("u_role").value;
+        if(!key || !name || !pass){ alert("جميع الحقول مطلوبة"); return; }
+
+        const userData = { key, name, pass, role };
+        await fbq("set","appUsers/"+key,userData);
+        await idbPut("appUsers", userData);
+        USERS[key] = { pass, name, role };
+        addLog(`إضافة مستخدم جديد: ${name} (${role})`);
+        showToast("تم إضافة المستخدم");
+        openUserManagement();
+    }
+
+    async function openEditUserForm(key){
+        let u = null;
+        if(USERS[key]) u = { key, ...USERS[key] };
+        else {
+            const all = await idbGetAll("appUsers");
+            u = all.find(x=>x.key===key);
+        }
+        if(!u){ showToast("المستخدم غير موجود"); return; }
+
+        document.getElementById("detailsContent").innerHTML = `
+            <h2 class="text-2xl font-black mb-6">تعديل المستخدم: ${u.name}</h2>
+            <form onsubmit="updateUser(event, '${key}')">
+                <div class="grid gap-4">
+                    <input id="eu_name" class="input-dark" value="${u.name}" placeholder="الاسم المعروض" required>
+                    <input id="eu_pass" class="input-dark" value="${u.pass}" placeholder="كلمة المرور" required>
+                    <select id="eu_role" class="input-dark">
+                        <option value="user" ${u.role==='user'?'selected':''}>مستخدم عادي</option>
+                        <option value="supervisor" ${u.role==='supervisor'?'selected':''}>مشرف</option>
+                        <option value="admin" ${u.role==='admin'?'selected':''}>إداري</option>
+                    </select>
+                    <button class="btn-primary">تحديث المستخدم</button>
+                    <button type="button" onclick="openUserManagement()" class="bg-slate-700 p-3 rounded-xl font-bold hover:bg-slate-600 transition">رجوع</button>
+                </div>
+            </form>
+        `;
+    }
+
+    async function updateUser(e, key){
+        e.preventDefault();
+        const name = document.getElementById("eu_name").value.trim();
+        const pass = document.getElementById("eu_pass").value.trim();
+        const role = document.getElementById("eu_role").value;
+        if(!name || !pass){ alert("جميع الحقول مطلوبة"); return; }
+
+        const userData = { key, name, pass, role };
+        await fbq("update","appUsers/"+key,userData);
+        await idbPut("appUsers", userData);
+        USERS[key] = { pass, name, role };
+        addLog(`تعديل بيانات المستخدم: ${name}`);
+        showToast("تم تحديث المستخدم");
+        openUserManagement();
+    }
+
+    async function deleteUser(key){
+        if(!canManageUsers()){ showToast("ليس لديك صلاحية"); return; }
+        if(key === 'ehab'){ showToast("لا يمكن حذف الإداري الرئيسي"); return; }
+        if(!confirm(`حذف المستخدم ${key}؟`)) return;
+        await fbq("remove","appUsers/"+key);
+        await idbDel("appUsers", key);
+        delete USERS[key];
+        addLog(`حذف المستخدم: ${key}`);
+        showToast("تم حذف المستخدم");
+        openUserManagement();
+    }
+
+    /* ===================== EXPORT ===================== */
+    function handleExportExcel(){
+        if(!canExport()){ showToast("ليس لديك صلاحية التصدير"); return; }
+        const data = localData.map(c=>({
+            "اسم العميل":c.name, "الهاتف":c.phone||"", "العنوان":c.country||"",
+            "الطول":c.length||"", "الكم":c.sleeve||"", "السدر":c.seder||"",
+            "القبة":c.qubba||"", "الديل":c.tail||"", "اللياقة":c.collar||"",
+            "السفرة":c.sufra||"", "ملاحظات":c.notes||"", "أضيف بواسطة":c.createdBy||"", "تاريخ الإضافة":c.createdAt||""
+        }));
+        const ws = XLSX.utils.json_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Customers");
+        saveFile("Customers_"+new Date().toISOString().slice(0,10)+".xlsx", XLSX.write(wb,{bookType:"xlsx",type:"base64"}), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        addLog("تصدير ملف Excel");
+        showToast("تم التصدير بنجاح");
+    }
+
+    function handleOpenImport(){
+        if(!canImport()){ showToast("ليس لديك صلاحية الاستيراد"); return; }
+        document.getElementById("excelInput").click();
+    }
+
+    async function importExcel(event){
+        const file = event.target.files[0];
+        if(!file) return;
+        const reader = new FileReader();
+        reader.onload = async (e)=>{
+            const data = new Uint8Array(e.target.result);
+            const wb = XLSX.read(data, {type:"array"});
+            const sheet = wb.Sheets[wb.SheetNames[0]];
+            const json = XLSX.utils.sheet_to_json(sheet);
+            let count = 0;
+            for(const row of json){
+                const nm = row['اسم العميل'];
+                if(!nm) continue;
+                const name = getUniqueName(nm.toString().trim());
+                const c = {
+                    name, phone:(row['الهاتف']||"").toString(), country:(row['العنوان']||"").toString(),
+                    length:(row['الطول']||"").toString(), sleeve:(row['الكم']||"").toString(), seder:(row['السدر']||"").toString(),
+                    qubba:(row['القبة']||"").toString(), tail:(row['الديل']||"").toString(), collar:(row['اللياقة']||"").toString(),
+                    sufra:(row['السفرة']||"").toString(), notes:(row['ملاحظات']||"").toString(), viewCount:0,
+                    updatedAt: new Date().toLocaleString("ar-EG"), createdBy: currentUser, createdAt: new Date().toLocaleString("ar-EG")
+                };
+                await fbq("update","customers/"+fbKey(name),c);
+                await idbPut("customers", c);
+                if(!localData.find(x=>x.name===name)) localData.push(c);
+                count++;
+            }
+            addLog(`استيراد ${count} عميل من Excel`);
+            showToast(`تم استيراد ${count} عميل`);
+            buildMainPage(); renderCustomers(localData);
+        };
+        reader.readAsArrayBuffer(file);
+        event.target.value = "";
+    }
+
+    function backupJSON(){
+        saveFile("backup_"+new Date().toISOString().slice(0,10)+".json", btoa(unescape(encodeURIComponent(JSON.stringify(localData,null,2)))), "application/json");
+        addLog("نسخة احتياطية JSON");
+        fbq("set","meta/lastFileBackup",Date.now());
+        document.getElementById("backupBanner").classList.add("hidden");
+        showToast("تم إنشاء النسخة الاحتياطية");
+    }
+
+    function saveCardImage(name){
+        const target = document.querySelector("#captureArea");
+        if(!target){ showToast("خطأ في التقاط الصورة"); return; }
+        html2canvas(target, {backgroundColor:"#111827", scale:2}).then(canvas=>{
+            const link = document.createElement('a');
+            saveFile(`${name}_مقاسات.png`, canvas.toDataURL('image/png').split(',')[1], 'image/png');
+            addLog(`حفظ كارت مقاسات كصورة: ${name}`);
+            showToast("تم حفظ الصورة");
+        });
+    }
+
+    
+    /* ===================== HELPERS / BACKUP / TRASH / STATS ===================== */
+    const fbKey = n => String(n).replace(/[.#$\[\]\/]/g,"_");
+    const esc = t => String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    function norm(t){ return String(t||"").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ة/g,"ه").replace(/[ىی]/g,"ي").replace(/ک/g,"ك").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/\s+/g," ").trim(); }
+
+    let idleT; const IDLE = 10*60*1000;
+    function resetIdle(){ clearTimeout(idleT); if(currentUserKey) idleT = setTimeout(()=>{ closeDetails(); handleLogout(); showToast("تم تسجيل الخروج لعدم النشاط"); }, IDLE); }
+    ["click","keydown","touchstart","mousemove"].forEach(ev=>document.addEventListener(ev,resetIdle,{passive:true}));
+
+    let backupChecked = false;
+    async function autoBackup(){
+        if(backupChecked || !isOnline) return; backupChecked = true;
+        try{
+            const m = (await db.ref("meta").once("value")).val() || {}, now = Date.now(), week = 7*864e5;
+            if(!m.lastCloudBackup || now-m.lastCloudBackup > week){
+                await db.ref("backups/"+new Date().toISOString().slice(0,10)).set({at:now, by:currentUser, data:JSON.parse(JSON.stringify(localData))});
+                await fbq("set","meta/lastCloudBackup",now);
+                const keys = Object.keys((await db.ref("backups").once("value")).val()||{}).sort();
+                for(const k of keys.slice(0,-4)) await fbq("remove","backups/"+k);
+                addLog("نسخة احتياطية تلقائية (سحابية)");
+            }
+            if(isAdmin && (!m.lastFileBackup || now-m.lastFileBackup > week)) document.getElementById("backupBanner").classList.remove("hidden");
+        }catch(e){}
+    }
+
+    let trashCache = [];
+    async function openTrash(){
+        if(!canDashboard()){ showToast("ليس لديك صلاحية"); return; }
+        let items = [];
+        try{ items = isOnline ? Object.values((await db.ref("trash").once("value")).val()||{}) : await idbGetAll("trash"); }catch(e){ items = await idbGetAll("trash"); }
+        const lim = Date.now()-30*864e5;
+        for(const t of items.filter(t=>t.deletedAt<lim)){ await fbq("remove","trash/"+t.tk); await idbDel("trash",t.tk); }
+        trashCache = items.filter(t=>t.deletedAt>=lim).sort((a,b)=>b.deletedAt-a.deletedAt);
+        document.getElementById("detailsContent").innerHTML = `
+            <div class="flex justify-between items-center mb-4"><h2 class="text-2xl font-black">سلة المحذوفات</h2><button onclick="openDashboard()" class="bg-slate-700 px-4 py-2 rounded-xl font-bold">رجوع</button></div>
+            <p class="text-slate-400 text-xs mb-4">تُحذف نهائياً بعد 30 يوم من الحذف.</p>
+            <div class="space-y-3 max-h-[55vh] overflow-y-auto p-1">${trashCache.length ? trashCache.map(t=>`
+                <div class="bg-slate-800 p-4 rounded-2xl flex justify-between items-center gap-3">
+                    <div><div class="font-black">${esc(t.name)}</div><div class="text-xs text-slate-400">${esc(t.deletedBy)} · متبقي ${Math.ceil((t.deletedAt+30*864e5-Date.now())/864e5)} يوم</div></div>
+                    <div class="flex gap-2"><button onclick="restoreTrash('${t.tk}')" class="bg-green-600 px-3 py-2 rounded-xl text-sm font-bold">استرجاع</button><button onclick="purgeTrash('${t.tk}')" class="bg-red-600 px-3 py-2 rounded-xl text-sm font-bold">حذف نهائي</button></div>
+                </div>`).join("") : '<p class="text-slate-500 text-sm">السلة فارغة</p>'}</div>`;
+    }
+    async function restoreTrash(tk){
+        if(!canDashboard()) return;
+        
+        const t = trashCache.find(x=>x.tk===tk); if(!t) return;
+        const {tk:_a, deletedAt:_b, deletedBy:_c, ...c} = t;
+        c.name = getUniqueName(c.name);
+        await fbq("set","customers/"+fbKey(c.name),c);
+        await idbPut("customers", c);
+        await fbq("remove","trash/"+tk); await idbDel("trash", tk);
+        addLog(`استرجاع العميل: ${c.name}`,"restore");
+        showToast("تم الاسترجاع"+(c.name!==t.name?` باسم ${c.name}`:""));
+        openTrash();
+    }
+    async function purgeTrash(tk){
+        if(!canDashboard() || !confirm("حذف نهائي؟ لا يمكن التراجع.")) return;
+        await fbq("remove","trash/"+tk);
+        await idbDel("trash", tk); addLog("حذف نهائي من السلة","purge"); openTrash();
+    }
+
+    const AR = t => String(t||"").replace(/[\u200e\u200f]/g,"").replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632);
+    function monthOf(l){ if(l.ts){ const d=new Date(l.ts); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); } const p=AR(l.dateKey).split("/"); return p.length===3 ? p[2]+"-"+p[1].padStart(2,"0") : ""; }
+    function actOf(l){ if(l.action) return l.action; const m=l.message||""; return m.startsWith("إضافة عميل")?"add":m.startsWith("تعديل بيانات العميل")?"edit":m.startsWith("حذف العميل")?"delete":""; }
+    async function openStaffStats(month){
+        if(!canDashboard()){ showToast("ليس لديك صلاحية"); return; }
+        const n = new Date(); month = month || n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0");
+        let logs = logsData;
+        if(isOnline){ try{ logs = Object.values((await db.ref("logs").limitToLast(5000).once("value")).val()||{}); }catch(e){} }
+        const t = {};
+        logs.filter(l=>monthOf(l)===month).forEach(l=>{ const a=actOf(l); if(!["add","edit","delete"].includes(a)) return; (t[l.user||"?"] = t[l.user||"?"] || {add:0,edit:0,delete:0})[a]++; });
+        const rows = Object.entries(t).sort((a,b)=>(b[1].add+b[1].edit+b[1].delete)-(a[1].add+a[1].edit+a[1].delete));
+        document.getElementById("detailsContent").innerHTML = `
+            <div class="flex justify-between items-center mb-4"><h2 class="text-2xl font-black">نشاط الموظفين</h2><button onclick="openDashboard()" class="bg-slate-700 px-4 py-2 rounded-xl font-bold">رجوع</button></div>
+            <input type="month" value="${month}" onchange="openStaffStats(this.value)" class="input-dark mb-4">
+            <div class="space-y-2">${rows.length ? rows.map(([u,v])=>`
+                <div class="bg-slate-800 p-4 rounded-2xl"><div class="font-black mb-2">${esc(u)}</div>
+                <div class="grid grid-cols-3 gap-2 text-center text-sm"><div class="bg-slate-900 rounded-xl p-2"><div class="text-green-400 font-black text-lg">${v.add}</div>إضافة</div><div class="bg-slate-900 rounded-xl p-2"><div class="text-blue-400 font-black text-lg">${v.edit}</div>تعديل</div><div class="bg-slate-900 rounded-xl p-2"><div class="text-red-400 font-black text-lg">${v.delete}</div>حذف</div></div></div>`).join("") : '<p class="text-slate-500 text-sm">لا يوجد نشاط في هذا الشهر</p>'}</div>`;
+    }
+
+    
+    /* ===================== SAVE / SHARE FILES (browser + Android app) ===================== */
+    async function saveFile(name, b64, mime){
+        name = String(name).replace(/[\\\/:*?"<>|]/g,"_");
+        const C = window.Capacitor;
+        if(C && C.isNativePlatform && C.isNativePlatform()){
+            try{
+                const r = await C.Plugins.Filesystem.writeFile({path:name, data:b64, directory:"CACHE"});
+                await C.Plugins.Share.share({title:name, url:r.uri});
+            }catch(e){ showToast("تعذّر حفظ الملف"); }
+            return;
+        }
+        const a = document.createElement("a"); a.href = "data:"+mime+";base64,"+b64; a.download = name; a.click();
+    }
+
+    /* ===================== OFFLINE OUTBOX ===================== */
+    let obSeq = 0, flushing = false;
+    async function fbq(op, path, val){
+        const id = String(Date.now()).padStart(13,"0")+"_"+String(obSeq++).padStart(5,"0");
+        await idbPut("outbox", {id, op, path, val: val===undefined ? null : JSON.parse(JSON.stringify(val))});
+        flushOutbox();
+    }
+    async function flushOutbox(){
+        if(flushing || !isOnline) return; flushing = true; let n = 0;
+        try{
+            const ops = (await idbGetAll("outbox")).sort((a,b)=>a.id<b.id?-1:1);
+            for(const o of ops){
+                const r = db.ref(o.path);
+                if(o.op==="set") await r.set(o.val); else if(o.op==="update") await r.update(o.val); else await r.remove();
+                await idbDel("outbox", o.id); n++;
+            }
+        }catch(e){} finally{ flushing = false; }
+        if(n){ showToast("تمت مزامنة "+n+" تغيير مع السحابة"); syncCustomers(); }
+    }
+    db.ref(".info/connected").on("value", s=>{ isOnline = !!s.val(); updateNetStatus(); if(isOnline) flushOutbox(); });
+    if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
+
+    /* ===================== SERVICE WORKER ===================== */
+    const isNative = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
+    if('serviceWorker' in navigator && !isNative) navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+    /* ===================== INIT ===================== */
+    updateNetStatus();
+    lucide.createIcons();
+    </script>
+</body>
+</html>
