@@ -1018,7 +1018,7 @@
                 await idbDel("outbox", o.id); n++;
             }
         }catch(e){} finally{ flushing = false; }
-        if(n){ showToast("تمت مزامنة "+n+" تغيير مع السحابة"); syncCustomers(); }
+        //if(n){ showToast("تمت مزامنة "+n+" تغيير مع السحابة"); syncCustomers(); }
     }
     db.ref(".info/connected").on("value", s=>{ isOnline = !!s.val(); updateNetStatus(); if(isOnline) flushOutbox(); });
     if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
