@@ -58,6 +58,10 @@
             <div class="space-y-4">
                 <input id="username" type="text" placeholder="اسم المستخدم" class="input-dark" autocomplete="off">
                 <input id="password" type="password" placeholder="كلمة المرور" class="input-dark" autocomplete="off">
+                <label class="flex items-center justify-start gap-2 text-sm text-indigo-200 font-bold cursor-pointer select-none px-1">
+                    <input id="rememberMe" type="checkbox" class="w-4 h-4 accent-indigo-500 rounded cursor-pointer" checked>
+                    <span>تذكرني (البقاء قيد تسجيل الدخول)</span>
+                </label>
                 <button onclick="handleLogin()" class="btn-primary">تسجيل الدخول</button>
             </div>
             <p class="text-xs text-indigo-300 mt-6">💪 El-PoP 😎</p>
@@ -147,31 +151,41 @@
         setTimeout(()=>t.classList.remove("show"), 3000);
     }
 
+    function activateSession(u, logLogin = true){
+        backupChecked = false;
+        resetIdle();
+        currentUserKey = u;
+        currentUser = USERS[u].name;
+        isAdmin = (u === "ehab");
+        isSuper = (u === "enal");
+        document.getElementById("loginPage").classList.add("hidden");
+        document.getElementById("app").classList.remove("hidden");
+        document.getElementById("loggedUser").innerHTML = `${currentUser} <span class="badge ${isAdmin?'badge-admin':isSuper?'badge-super':'badge-user'}">${isAdmin?'إداري':isSuper?'مشرف':'مستخدم'}</span>`;
+        syncCustomers();
+        if(logLogin) addLog(`تسجيل دخول: ${currentUser}`);
+    }
+
     function handleLogin(){
         const u = document.getElementById("username").value.trim().toLowerCase();
         const p = document.getElementById("password").value.trim();
+        const remember = document.getElementById("rememberMe").checked;
         const lk = +localStorage.getItem("lockUntil")||0;
         if(Date.now()<lk){ alert(`تم قفل الدخول مؤقتاً. حاول بعد ${Math.ceil((lk-Date.now())/60000)} دقيقة`); return; }
         if(USERS[u] && USERS[u].pass === p){
-            localStorage.removeItem("loginFails"); backupChecked=false; resetIdle();
-            currentUserKey = u;
-            currentUser = USERS[u].name;
-            isAdmin = (u === "ehab");
-            isSuper = (u === "enal");
-            document.getElementById("loginPage").classList.add("hidden");
-            document.getElementById("app").classList.remove("hidden");
-            document.getElementById("loggedUser").innerHTML = `${currentUser} <span class="badge ${isAdmin?'badge-admin':isSuper?'badge-super':'badge-user'}">${isAdmin?'إداري':isSuper?'مشرف':'مستخدم'}</span>`;
+            localStorage.removeItem("loginFails");
+            if(remember) localStorage.setItem("rememberedUser", u);
+            else localStorage.removeItem("rememberedUser");
             showToast("تم تسجيل الدخول");
-            syncCustomers();
-            addLog(`تسجيل دخول: ${currentUser}`);
+            activateSession(u, true);
         } else {
             const f=(+localStorage.getItem("loginFails")||0)+1;
             if(f>=5){ localStorage.setItem("lockUntil",Date.now()+300000); localStorage.removeItem("loginFails"); alert("5 محاولات خاطئة: تم قفل الدخول 5 دقائق"); }
             else { localStorage.setItem("loginFails",f); alert(`بيانات الدخول غير صحيحة (تبقّى ${5-f} محاولات)`); }
         }
     }
-    function handleLogout(){
-        addLog(`تسجيل خروج: ${currentUser}`);
+    function handleLogout(isIdleLogout = false){
+        addLog(isIdleLogout ? `تسجيل خروج تلقائي لعدم النشاط: ${currentUser}` : `تسجيل خروج: ${currentUser}`);
+        if(!isIdleLogout) localStorage.removeItem("rememberedUser");
         clearTimeout(idleT); document.getElementById("backupBanner").classList.add("hidden"); document.getElementById("password").value="";
         currentUser = ""; currentUserKey = "";
         document.getElementById("app").classList.add("hidden");
@@ -670,7 +684,6 @@
 
         for(const section of selected){
             const date = section.dataset.day;
-            // Delete all logs for this date
             const logsInDay = section.querySelectorAll('.log-item');
             for(const item of logsInDay){
                 const btn = item.querySelector('button[onclick^="deleteSingleLog"]');
@@ -693,9 +706,7 @@
     }
 
     /* ===================== USER MANAGEMENT ===================== */
-    async function openUserManagement(){
-        if(!canManageUsers()){ showToast("ليس لديك صلاحية إدارة المستخدمين"); return; }
-
+    async function loadStoredUsers(){
         let appUsers = [];
         if(isOnline){
             try{
@@ -704,8 +715,17 @@
                 appUsers = Object.keys(val).map(k=>({key:k,...val[k]}));
             }catch(e){ appUsers = await idbGetAll("appUsers"); }
         } else { appUsers = await idbGetAll("appUsers"); }
+        appUsers.forEach(u=>{
+            if(u.key) USERS[u.key] = { pass: u.pass, name: u.name, role: u.role };
+        });
+        return appUsers;
+    }
 
-        // Add hardcoded users if not in DB
+    async function openUserManagement(){
+        if(!canManageUsers()){ showToast("ليس لديك صلاحية إدارة المستخدمين"); return; }
+
+        let appUsers = await loadStoredUsers();
+
         const hardcoded = [
             {key:'ehab', name:'🤵 المطور إيهاب', pass:'e171999', role:'admin'},
             {key:'enal', name:'👨‍💼 المهندس إينال', pass:'e011', role:'supervisor'},
@@ -905,14 +925,13 @@
         });
     }
 
-    
     /* ===================== HELPERS / BACKUP / TRASH / STATS ===================== */
     const fbKey = n => String(n).replace(/[.#$\[\]\/]/g,"_");
     const esc = t => String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     function norm(t){ return String(t||"").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ة/g,"ه").replace(/[ىی]/g,"ي").replace(/ک/g,"ك").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/\s+/g," ").trim(); }
 
     let idleT; const IDLE = 10*60*1000;
-    function resetIdle(){ clearTimeout(idleT); if(currentUserKey) idleT = setTimeout(()=>{ closeDetails(); handleLogout(); showToast("تم تسجيل الخروج لعدم النشاط"); }, IDLE); }
+    function resetIdle(){ clearTimeout(idleT); if(currentUserKey) idleT = setTimeout(()=>{ closeDetails(); handleLogout(true); showToast("تم تسجيل الخروج لعدم النشاط"); }, IDLE); }
     ["click","keydown","touchstart","mousemove"].forEach(ev=>document.addEventListener(ev,resetIdle,{passive:true}));
 
     let backupChecked = false;
@@ -950,7 +969,6 @@
     }
     async function restoreTrash(tk){
         if(!canDashboard()) return;
-        
         const t = trashCache.find(x=>x.tk===tk); if(!t) return;
         const {tk:_a, deletedAt:_b, deletedBy:_c, ...c} = t;
         c.name = getUniqueName(c.name);
@@ -986,7 +1004,6 @@
                 <div class="grid grid-cols-3 gap-2 text-center text-sm"><div class="bg-slate-900 rounded-xl p-2"><div class="text-green-400 font-black text-lg">${v.add}</div>إضافة</div><div class="bg-slate-900 rounded-xl p-2"><div class="text-blue-400 font-black text-lg">${v.edit}</div>تعديل</div><div class="bg-slate-900 rounded-xl p-2"><div class="text-red-400 font-black text-lg">${v.delete}</div>حذف</div></div></div>`).join("") : '<p class="text-slate-500 text-sm">لا يوجد نشاط في هذا الشهر</p>'}</div>`;
     }
 
-    
     /* ===================== SAVE / SHARE FILES (browser + Android app) ===================== */
     async function saveFile(name, b64, mime){
         name = String(name).replace(/[\\\/:*?"<>|]/g,"_");
@@ -1018,7 +1035,6 @@
                 await idbDel("outbox", o.id); n++;
             }
         }catch(e){} finally{ flushing = false; }
-        //if(n){ showToast("تمت مزامنة "+n+" تغيير مع السحابة"); syncCustomers(); }
     }
     db.ref(".info/connected").on("value", s=>{ isOnline = !!s.val(); updateNetStatus(); if(isOnline) flushOutbox(); });
     if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
@@ -1028,8 +1044,16 @@
     if('serviceWorker' in navigator && !isNative) navigator.serviceWorker.register('sw.js').catch(()=>{});
 
     /* ===================== INIT ===================== */
-    updateNetStatus();
-    lucide.createIcons();
+    (async function initApp(){
+        updateNetStatus();
+        lucide.createIcons();
+        await initIDB();
+        await loadStoredUsers();
+        const savedUser = localStorage.getItem("rememberedUser");
+        if(savedUser && USERS[savedUser]){
+            activateSession(savedUser, false);
+        }
+    })();
     </script>
 </body>
 </html>
