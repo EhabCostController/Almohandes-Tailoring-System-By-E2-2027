@@ -89,7 +89,7 @@
                 </div>
                 <div class="flex items-center gap-3">
                     <div id="internetIndicator" class="w-3 h-3 rounded-full bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.6)] transition-all duration-300 dot-pulse" title="حالة الاتصال"></div>
-                    <button onclick="openDashboard()" class="w-11 h-11 rounded-xl bg-slate-800 flex items-center justify-center hover:bg-slate-700 transition" title="لوحة التحكم">
+                    <button id="dashboardHeaderBtn" onclick="openDashboard()" class="w-11 h-11 rounded-xl bg-slate-800 flex items-center justify-center hover:bg-slate-700 transition" title="لوحة التحكم">
                         <i data-lucide="sliders" class="w-5 h-5"></i>
                     </button>
                     <button onclick="openAddForm()" class="w-11 h-11 rounded-xl bg-indigo-600 flex items-center justify-center hover:bg-indigo-500 transition" title="إضافة عميل">
@@ -132,11 +132,17 @@
     let isOnline = navigator.onLine;
     let loaderGuardTimer = null;
 
-    const USERS = {
-        ehab: { pass: "e171999", name: "🤵 المطور إيهاب", role: "admin" },
-        enal: { pass: "e011",    name: "👨‍💼 المهندس إينال", role: "supervisor" },
-        sossana:{ pass: "s972000",name: "🌙 القمر سوسو", role: "user" },
-        marleen:{ pass: "m1810",  name: "👩‍🏫 الميس ميرو", role: "user" }
+    // المطور الرئيسي فقط داخل الكود - وباقي المستخدمين من Firebase + كاش IndexedDB
+    const MASTER_USER = {
+        key: "ehab",
+        pass: "e171999",
+        name: "🤵 المطور إيهاب",
+        role: "admin",
+        locked: true
+    };
+
+    let runtimeUsers = {
+        ehab: { ...MASTER_USER }
     };
 
     function showLoader(maxMs = 3500){
@@ -153,13 +159,18 @@
         if(el) el.classList.add("hidden");
     }
 
-    function canDelete()     { return currentUserKey === "ehab" || currentUserKey === "enal"; }
-    function canDeleteAll()  { return currentUserKey === "ehab"; }
-    function canDashboard()  { return currentUserKey === "ehab"; }
-    function canExport()     { return currentUserKey === "ehab"; }
-    function canImport()     { return currentUserKey === "ehab"; }
-    function canDeleteLog()  { return currentUserKey === "ehab"; }
-    function canManageUsers(){ return currentUserKey === "ehab"; }
+    // صلاحيات النظام
+    function canDelete()       { return isAdmin || isSuper; }
+    function canDeleteAll()    { return isAdmin; }
+    function canDashboard()    { return isAdmin || isSuper; }
+    function canViewLogs()     { return isAdmin || isSuper; }
+    function canViewStats()    { return isAdmin || isSuper; }
+    function canExport()       { return isAdmin; }
+    function canImport()       { return isAdmin; }
+    function canBackup()       { return isAdmin; }
+    function canTrash()        { return isAdmin; }
+    function canDeleteLog()    { return isAdmin; }
+    function canManageUsers()  { return isAdmin; }
 
     function showToast(msg){
         const t = document.getElementById("toast");
@@ -170,13 +181,20 @@
     function activateSession(u, logLogin = true){
         backupChecked = false;
         resetIdle();
+        const userObj = (u === "ehab") ? MASTER_USER : runtimeUsers[u];
+        if(!userObj) return;
         currentUserKey = u;
-        currentUser = USERS[u].name;
-        isAdmin = (u === "ehab");
-        isSuper = (u === "enal");
+        currentUser = userObj.name;
+        isAdmin = (u === "ehab" || userObj.role === "admin");
+        isSuper = (!isAdmin && userObj.role === "supervisor");
         document.getElementById("loginPage").classList.add("hidden");
         document.getElementById("app").classList.remove("hidden");
         document.getElementById("loggedUser").innerHTML = `${currentUser} <span class="badge ${isAdmin?'badge-admin':isSuper?'badge-super':'badge-user'}">${isAdmin?'إداري':isSuper?'مشرف':'مستخدم'}</span>`;
+        const dashBtn = document.getElementById("dashboardHeaderBtn");
+        if(dashBtn){
+            if(canDashboard()) dashBtn.classList.remove("hidden");
+            else dashBtn.classList.add("hidden");
+        }
         buildMainPage();
         renderCustomers(localData);
         syncCustomers();
@@ -193,10 +211,11 @@
 
         if(btn) btn.disabled = true;
         try{
-            if(!USERS[u]){
-                await withTimeout(loadStoredUsers(), 1500, []);
+            if(u !== "ehab"){
+                await withTimeout(loadStoredUsers(), 2000, []);
             }
-            if(USERS[u] && String(USERS[u].pass).trim() === p){
+            const target = (u === "ehab") ? MASTER_USER : runtimeUsers[u];
+            if(target && String(target.pass).trim() === p){
                 localStorage.removeItem("loginFails");
                 if(remember) localStorage.setItem("rememberedUser", u);
                 else localStorage.removeItem("rememberedUser");
@@ -219,7 +238,7 @@
         if(!isIdleLogout) localStorage.removeItem("rememberedUser");
         hideLoader();
         clearTimeout(idleT); document.getElementById("backupBanner").classList.add("hidden"); document.getElementById("password").value="";
-        currentUser = ""; currentUserKey = "";
+        currentUser = ""; currentUserKey = ""; isAdmin = false; isSuper = false;
         document.getElementById("app").classList.add("hidden");
         document.getElementById("loginPage").classList.remove("hidden");
     }
@@ -678,22 +697,23 @@
             </div>
 
             <div class="grid grid-cols-2 gap-3">
-                <button onclick="handleExportExcel()" class="bg-green-600 p-4 rounded-2xl font-black hover:bg-green-700 transition">تصدير Excel</button>
-                <button onclick="backupJSON()" class="bg-blue-600 p-4 rounded-2xl font-black hover:bg-blue-700 transition">نسخة JSON</button>
-                <button onclick="handleOpenImport()" class="bg-purple-600 p-4 rounded-2xl font-black hover:bg-purple-700 transition">استيراد Excel</button>
-                <button onclick="showLogs()" class="bg-orange-600 p-4 rounded-2xl font-black hover:bg-orange-700 transition">سجل العمليات</button>
-                <button onclick="openStaffStats()" class="bg-teal-600 p-4 rounded-2xl font-black hover:bg-teal-700 transition">نشاط الموظفين</button>
-                <button onclick="openTrash()" class="bg-slate-600 p-4 rounded-2xl font-black hover:bg-slate-500 transition">سلة المحذوفات</button>
-                <button onclick="openUserManagement()" class="bg-pink-600 p-4 rounded-2xl font-black hover:bg-pink-700 transition col-span-2">إدارة المستخدمين</button>
-                <button onclick="handleDeleteAllCustomers()" class="bg-red-700 p-4 rounded-2xl font-black hover:bg-red-800 transition col-span-2">🗑️ حذف كل العملاء</button>
+                ${canExport()?`<button onclick="handleExportExcel()" class="bg-green-600 p-4 rounded-2xl font-black hover:bg-green-700 transition">تصدير Excel</button>`:''}
+                ${canBackup()?`<button onclick="backupJSON()" class="bg-blue-600 p-4 rounded-2xl font-black hover:bg-blue-700 transition">نسخة JSON</button>`:''}
+                ${canImport()?`<button onclick="handleOpenImport()" class="bg-purple-600 p-4 rounded-2xl font-black hover:bg-purple-700 transition">استيراد Excel</button>`:''}
+                ${canViewLogs()?`<button onclick="showLogs()" class="bg-orange-600 p-4 rounded-2xl font-black hover:bg-orange-700 transition">سجل العمليات</button>`:''}
+                ${canViewStats()?`<button onclick="openStaffStats()" class="bg-teal-600 p-4 rounded-2xl font-black hover:bg-teal-700 transition">نشاط الموظفين</button>`:''}
+                ${canTrash()?`<button onclick="openTrash()" class="bg-slate-600 p-4 rounded-2xl font-black hover:bg-slate-500 transition">سلة المحذوفات</button>`:''}
+                ${canManageUsers()?`<button onclick="openUserManagement()" class="bg-pink-600 p-4 rounded-2xl font-black hover:bg-pink-700 transition col-span-2">إدارة المستخدمين</button>`:''}
+                ${canDeleteAll()?`<button onclick="handleDeleteAllCustomers()" class="bg-red-700 p-4 rounded-2xl font-black hover:bg-red-800 transition col-span-2">🗑️ حذف كل العملاء</button>`:''}
             </div>
-            <input type="file" id="excelInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="importExcel(event)">
+            ${canImport()?`<input type="file" id="excelInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="importExcel(event)">`:''}
         `;
         document.getElementById("detailsModal").classList.remove("hidden");
     }
 
     /* ===================== LOGS BY DAY ===================== */
     async function showLogs(){
+        if(!canViewLogs()){ showToast("ليس لديك صلاحية"); return; }
         let logs = [];
         if(isOnline){
             try{
@@ -711,9 +731,12 @@
         });
 
         let html = `
-            <div class="flex justify-between items-center mb-6">
+            <div class="flex justify-between items-center mb-6 gap-2">
                 <h2 class="text-2xl font-black">سجل العمليات</h2>
-                <button onclick="deleteSelectedDays()" class="bg-red-600 px-4 py-2 rounded-xl font-black text-sm hover:bg-red-700 transition">حذف المحدد</button>
+                <div class="flex gap-2">
+                    <button onclick="openDashboard()" class="bg-slate-700 px-4 py-2 rounded-xl font-bold text-sm hover:bg-slate-600 transition">رجوع</button>
+                    ${canDeleteLog()?`<button onclick="deleteSelectedDays()" class="bg-red-600 px-4 py-2 rounded-xl font-black text-sm hover:bg-red-700 transition">حذف المحدد</button>`:''}
+                </div>
             </div>
             <div class="space-y-4 max-h-[60vh] overflow-y-auto p-1" id="logsContainer">
         `;
@@ -723,7 +746,7 @@
             html += `
                 <div class="day-section" data-day="${date}">
                     <div class="log-day-header" onclick="toggleDay('${dayId}')">
-                        <input type="checkbox" class="log-checkbox" onclick="event.stopPropagation()" onchange="toggleDayCheck('${dayId}', this.checked)">
+                        ${canDeleteLog()?`<input type="checkbox" class="log-checkbox" onclick="event.stopPropagation()" onchange="toggleDayCheck('${dayId}', this.checked)">`:''}
                         <span class="font-black text-lg">📅 ${date}</span>
                         <span class="text-slate-400 text-sm mr-auto">${dayLogs.length} حدث</span>
                         <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform" id="icon_${dayId}"></i>
@@ -769,12 +792,12 @@
     }
 
     async function deleteSelectedDays(){
+        if(!canDeleteLog()){ showToast("ليس لديك صلاحية"); return; }
         const selected = document.querySelectorAll('.day-section[data-selected="true"]');
         if(selected.length === 0){ showToast("لم تحدد أي يوم"); return; }
         if(!confirm(`هل تريد حذف سجلات ${selected.length} يوم/أيام؟`)) return;
 
         for(const section of selected){
-            const date = section.dataset.day;
             const logsInDay = section.querySelectorAll('.log-item');
             for(const item of logsInDay){
                 const btn = item.querySelector('button[onclick^="deleteSingleLog"]');
@@ -796,40 +819,81 @@
         showLogs();
     }
 
-    /* ===================== USER MANAGEMENT ===================== */
+    /* ===================== USER MANAGEMENT (FIREBASE + CACHE) ===================== */
     async function loadStoredUsers(){
-        let appUsers = await withTimeout(idbGetAll("appUsers"), 1000, []);
+        await withTimeout(initIDB(), 1000, null);
+        const mergedMap = {
+            ehab: { ...MASTER_USER }
+        };
+
+        const localList = await withTimeout(idbGetAll("appUsers"), 1000, []);
+        localList.forEach(u=>{
+            if(u && u.key){
+                const cleanKey = String(u.key).trim().toLowerCase();
+                if(cleanKey !== "ehab"){
+                    mergedMap[cleanKey] = {
+                        key: cleanKey,
+                        name: u.name || cleanKey,
+                        pass: String(u.pass ?? ""),
+                        role: u.role || "user"
+                    };
+                }
+            }
+        });
+
         if(isOnline){
             try{
-                const snap = await withTimeout(db.ref("appUsers").once("value"), 1800, null);
-                const val = (snap && snap.val()) || {};
-                const remoteUsers = Object.keys(val).map(k=>({key:k,...val[k]}));
-                if(remoteUsers.length) appUsers = remoteUsers;
+                const snap = await withTimeout(db.ref("appUsers").once("value"), 2200, null);
+                if(snap){
+                    const remoteMap = snap.val() || {};
+                    const remoteKeys = new Set();
+
+                    Object.keys(mergedMap).forEach(k=>{
+                        if(k !== "ehab") delete mergedMap[k];
+                    });
+
+                    Object.keys(remoteMap).forEach(k=>{
+                        const rv = remoteMap[k];
+                        if(rv && typeof rv === "object"){
+                            const cleanKey = String(rv.key || k).trim().toLowerCase();
+                            if(cleanKey !== "ehab"){
+                                remoteKeys.add(cleanKey);
+                                const item = {
+                                    key: cleanKey,
+                                    name: rv.name || cleanKey,
+                                    pass: String(rv.pass ?? ""),
+                                    role: rv.role || "user"
+                                };
+                                mergedMap[cleanKey] = item;
+                                idbPut("appUsers", item);
+                            }
+                        }
+                    });
+
+                    for(const oldLocal of localList){
+                        const ok = String(oldLocal.key || "").trim().toLowerCase();
+                        if(ok && !remoteKeys.has(ok)){
+                            await idbDel("appUsers", oldLocal.key);
+                        }
+                    }
+                }
             }catch(e){}
         }
-        appUsers.forEach(u=>{
-            if(u && u.key) USERS[u.key] = { pass: u.pass, name: u.name, role: u.role };
-        });
-        return appUsers;
+
+        runtimeUsers = mergedMap;
+        return Object.values(mergedMap);
     }
 
     async function openUserManagement(){
         if(!canManageUsers()){ showToast("ليس لديك صلاحية إدارة المستخدمين"); return; }
 
-        let appUsers = await loadStoredUsers();
-
-        const hardcoded = [
-            {key:'ehab', name:'🤵 المطور إيهاب', pass:'e171999', role:'admin'},
-            {key:'enal', name:'👨‍💼 المهندس إينال', pass:'e011', role:'supervisor'},
-            {key:'sossana', name:'🌙 القمر سوسو', pass:'s972000', role:'user'},
-            {key:'marleen', name:'👩‍🏫 الميس ميرو', pass:'m1810', role:'user'}
-        ];
-        hardcoded.forEach(h=>{
-            if(!appUsers.find(u=>u.key===h.key)) appUsers.push(h);
-        });
+        const appUsers = await loadStoredUsers();
 
         document.getElementById("detailsContent").innerHTML = `
-            <h2 class="text-3xl font-black mb-6">إدارة المستخدمين</h2>
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-3xl font-black">إدارة المستخدمين</h2>
+                <button onclick="openDashboard()" class="bg-slate-700 px-4 py-2 rounded-xl font-bold">رجوع</button>
+            </div>
             <div class="mb-6">
                 <button onclick="openAddUserForm()" class="bg-indigo-600 px-6 py-3 rounded-2xl font-black hover:bg-indigo-700 transition">+ إضافة مستخدم جديد</button>
             </div>
@@ -837,12 +901,17 @@
                 ${appUsers.map(u=>`
                     <div class="bg-slate-800 p-4 rounded-2xl flex justify-between items-center">
                         <div>
-                            <div class="font-black text-lg">${u.name}</div>
-                            <div class="text-sm text-slate-400">${u.key} — <span class="badge ${u.role==='admin'?'badge-admin':u.role==='supervisor'?'badge-super':'badge-user'}">${u.role==='admin'?'إداري':u.role==='supervisor'?'مشرف':'مستخدم'}</span></div>
+                            <div class="font-black text-lg">${esc(u.name)}</div>
+                            <div class="text-sm text-slate-400">${esc(u.key)} — <span class="badge ${u.role==='admin'?'badge-admin':u.role==='supervisor'?'badge-super':'badge-user'}">${u.role==='admin'?'إداري':u.role==='supervisor'?'مشرف':'مستخدم'}</span></div>
                         </div>
                         <div class="flex gap-2">
-                            <button onclick="openEditUserForm('${u.key}')" class="bg-blue-600 px-3 py-2 rounded-xl text-sm font-bold hover:bg-blue-700 transition">تعديل</button>
-                            <button onclick="deleteUser('${u.key}')" class="bg-red-600 px-3 py-2 rounded-xl text-sm font-bold hover:bg-red-700 transition">حذف</button>
+                            ${u.key === 'ehab'
+                                ? `<span class="text-xs text-slate-400 bg-slate-900 px-3 py-2 rounded-xl font-bold">حساب أساسي (محمي)</span>`
+                                : `
+                                    <button onclick="openEditUserForm('${esc(u.key)}')" class="bg-blue-600 px-3 py-2 rounded-xl text-sm font-bold hover:bg-blue-700 transition">تعديل</button>
+                                    <button onclick="deleteUser('${esc(u.key)}')" class="bg-red-600 px-3 py-2 rounded-xl text-sm font-bold hover:bg-red-700 transition">حذف</button>
+                                  `
+                            }
                         </div>
                     </div>
                 `).join("")}
@@ -851,6 +920,7 @@
     }
 
     function openAddUserForm(){
+        if(!canManageUsers()){ showToast("ليس لديك صلاحية"); return; }
         document.getElementById("detailsContent").innerHTML = `
             <h2 class="text-2xl font-black mb-6">إضافة مستخدم جديد</h2>
             <form onsubmit="saveNewUser(event)">
@@ -872,36 +942,36 @@
 
     async function saveNewUser(e){
         e.preventDefault();
+        if(!canManageUsers()){ showToast("ليس لديك صلاحية"); return; }
         const key = document.getElementById("u_key").value.trim().toLowerCase();
         const name = document.getElementById("u_name").value.trim();
         const pass = document.getElementById("u_pass").value.trim();
         const role = document.getElementById("u_role").value;
         if(!key || !name || !pass){ alert("جميع الحقول مطلوبة"); return; }
+        if(key === "ehab"){ alert("اسم المستخدم ehab محجوز للحساب الأساسي"); return; }
 
         const userData = { key, name, pass, role };
-        await fbq("set","appUsers/"+key,userData);
+        runtimeUsers[key] = userData;
         await idbPut("appUsers", userData);
-        USERS[key] = { pass, name, role };
-        addLog(`إضافة مستخدم جديد: ${name} (${role})`);
-        showToast("تم إضافة المستخدم");
+        await fbq("set","appUsers/"+key,userData);
+        await addLog(`إضافة مستخدم جديد: ${name} (${role})`);
+        showToast("تم إضافة المستخدم وحفظه");
         openUserManagement();
     }
 
     async function openEditUserForm(key){
-        let u = null;
-        if(USERS[key]) u = { key, ...USERS[key] };
-        else {
-            const all = await idbGetAll("appUsers");
-            u = all.find(x=>x.key===key);
-        }
+        if(!canManageUsers()){ showToast("ليس لديك صلاحية"); return; }
+        if(key === "ehab"){ showToast("الحساب الأساسي محمي"); return; }
+        if(!runtimeUsers[key]) await loadStoredUsers();
+        const u = runtimeUsers[key];
         if(!u){ showToast("المستخدم غير موجود"); return; }
 
         document.getElementById("detailsContent").innerHTML = `
-            <h2 class="text-2xl font-black mb-6">تعديل المستخدم: ${u.name}</h2>
-            <form onsubmit="updateUser(event, '${key}')">
+            <h2 class="text-2xl font-black mb-6">تعديل المستخدم: ${esc(u.name)}</h2>
+            <form onsubmit="updateUser(event, '${esc(key)}')">
                 <div class="grid gap-4">
-                    <input id="eu_name" class="input-dark" value="${u.name}" placeholder="الاسم المعروض" required>
-                    <input id="eu_pass" class="input-dark" value="${u.pass}" placeholder="كلمة المرور" required>
+                    <input id="eu_name" class="input-dark" value="${esc(u.name)}" placeholder="الاسم المعروض" required>
+                    <input id="eu_pass" class="input-dark" value="${esc(u.pass)}" placeholder="كلمة المرور" required>
                     <select id="eu_role" class="input-dark">
                         <option value="user" ${u.role==='user'?'selected':''}>مستخدم عادي</option>
                         <option value="supervisor" ${u.role==='supervisor'?'selected':''}>مشرف</option>
@@ -916,17 +986,19 @@
 
     async function updateUser(e, key){
         e.preventDefault();
+        if(!canManageUsers()){ showToast("ليس لديك صلاحية"); return; }
+        if(key === "ehab"){ showToast("الحساب الأساسي محمي"); return; }
         const name = document.getElementById("eu_name").value.trim();
         const pass = document.getElementById("eu_pass").value.trim();
         const role = document.getElementById("eu_role").value;
         if(!name || !pass){ alert("جميع الحقول مطلوبة"); return; }
 
         const userData = { key, name, pass, role };
-        await fbq("update","appUsers/"+key,userData);
+        runtimeUsers[key] = userData;
         await idbPut("appUsers", userData);
-        USERS[key] = { pass, name, role };
-        addLog(`تعديل بيانات المستخدم: ${name}`);
-        showToast("تم تحديث المستخدم");
+        await fbq("set","appUsers/"+key,userData);
+        await addLog(`تعديل بيانات المستخدم: ${name}`);
+        showToast("تم تحديث المستخدم وحفظه");
         openUserManagement();
     }
 
@@ -934,15 +1006,15 @@
         if(!canManageUsers()){ showToast("ليس لديك صلاحية"); return; }
         if(key === 'ehab'){ showToast("لا يمكن حذف الإداري الرئيسي"); return; }
         if(!confirm(`حذف المستخدم ${key}؟`)) return;
-        await fbq("remove","appUsers/"+key);
+        delete runtimeUsers[key];
         await idbDel("appUsers", key);
-        delete USERS[key];
-        addLog(`حذف المستخدم: ${key}`);
+        await fbq("remove","appUsers/"+key);
+        await addLog(`حذف المستخدم: ${key}`);
         showToast("تم حذف المستخدم");
         openUserManagement();
     }
 
-    /* ===================== EXPORT ===================== */
+    /* ===================== EXPORT & IMPORT ===================== */
     function handleExportExcel(){
         if(!canExport()){ showToast("ليس لديك صلاحية التصدير"); return; }
         const data = localData.map(c=>({
@@ -965,6 +1037,7 @@
     }
 
     async function importExcel(event){
+        if(!canImport()){ showToast("ليس لديك صلاحية الاستيراد"); return; }
         const file = event.target.files[0];
         if(!file) return;
         const reader = new FileReader();
@@ -1041,6 +1114,7 @@
     }
 
     function backupJSON(){
+        if(!canBackup()){ showToast("ليس لديك صلاحية"); return; }
         saveFile("backup_"+new Date().toISOString().slice(0,10)+".json", btoa(unescape(encodeURIComponent(JSON.stringify(localData,null,2)))), "application/json");
         addLog("نسخة احتياطية JSON");
         fbq("set","meta/lastFileBackup",Date.now());
@@ -1085,7 +1159,7 @@
 
     let trashCache = [];
     async function openTrash(){
-        if(!canDashboard()){ showToast("ليس لديك صلاحية"); return; }
+        if(!canTrash()){ showToast("ليس لديك صلاحية"); return; }
         let items = [];
         try{ items = isOnline ? Object.values((await db.ref("trash").once("value")).val()||{}) : await idbGetAll("trash"); }catch(e){ items = await idbGetAll("trash"); }
         const lim = Date.now()-30*864e5;
@@ -1101,7 +1175,7 @@
                 </div>`).join("") : '<p class="text-slate-500 text-sm">السلة فارغة</p>'}</div>`;
     }
     async function restoreTrash(tk){
-        if(!canDashboard()) return;
+        if(!canTrash()) return;
         const t = trashCache.find(x=>x.tk===tk); if(!t) return;
         const {tk:_a, deletedAt:_b, deletedBy:_c, ...c} = t;
         c.name = getUniqueName(c.name);
@@ -1113,7 +1187,7 @@
         openTrash();
     }
     async function purgeTrash(tk){
-        if(!canDashboard() || !confirm("حذف نهائي؟ لا يمكن التراجع.")) return;
+        if(!canTrash() || !confirm("حذف نهائي؟ لا يمكن التراجع.")) return;
         await fbq("remove","trash/"+tk);
         await idbDel("trash", tk); addLog("حذف نهائي من السلة","purge"); openTrash();
     }
@@ -1122,7 +1196,7 @@
     function monthOf(l){ if(l.ts){ const d=new Date(l.ts); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); } const p=AR(l.dateKey).split("/"); return p.length===3 ? p[2]+"-"+p[1].padStart(2,"0") : ""; }
     function actOf(l){ if(l.action) return l.action; const m=l.message||""; return m.startsWith("إضافة عميل")?"add":m.startsWith("تعديل بيانات العميل")?"edit":m.startsWith("حذف العميل")?"delete":""; }
     async function openStaffStats(month){
-        if(!canDashboard()){ showToast("ليس لديك صلاحية"); return; }
+        if(!canViewStats()){ showToast("ليس لديك صلاحية"); return; }
         const n = new Date(); month = month || n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0");
         let logs = logsData;
         if(isOnline){ try{ logs = Object.values((await db.ref("logs").limitToLast(5000).once("value")).val()||{}); }catch(e){} }
@@ -1182,10 +1256,9 @@
     (async function initApp(){
         updateNetStatus();
         lucide.createIcons();
-        await withTimeout(initIDB(), 1200, null);
-        await withTimeout(loadStoredUsers(), 1500, []);
+        await withTimeout(loadStoredUsers(), 1800, []);
         const savedUser = localStorage.getItem("rememberedUser");
-        if(savedUser && USERS[savedUser]){
+        if(savedUser && (savedUser === "ehab" || runtimeUsers[savedUser])){
             activateSession(savedUser, false);
         }
     })();
