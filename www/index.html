@@ -154,6 +154,7 @@
     }
 
     function canDelete()     { return currentUserKey === "ehab" || currentUserKey === "enal"; }
+    function canDeleteAll()  { return currentUserKey === "ehab"; }
     function canDashboard()  { return currentUserKey === "ehab"; }
     function canExport()     { return currentUserKey === "ehab"; }
     function canImport()     { return currentUserKey === "ehab"; }
@@ -609,6 +610,31 @@
         buildMainPage(); renderCustomers(localData);
     }
 
+    async function handleDeleteAllCustomers(){
+        if(!canDeleteAll()){ showToast("ليس لديك صلاحية حذف كل العملاء"); return; }
+        if(!localData.length){ showToast("لا يوجد عملاء لحذفهم"); return; }
+        if(!confirm(`تحذير: سيتم نقل جميع العملاء (${localData.length}) إلى سلة المحذوفات (30 يوم). هل تريد المتابعة؟`)) return;
+        if(!confirm("تأكيد نهائي: هل أنت متأكد من حذف كل العملاء دفعة واحدة؟")) return;
+
+        showLoader(4000);
+        const count = localData.length;
+        const nowTs = Date.now();
+        for(const c of localData){
+            const tk = nowTs.toString(36)+Math.random().toString(36).slice(2,7);
+            const t = JSON.parse(JSON.stringify({...c, deletedAt:nowTs, deletedBy:currentUser, tk}));
+            await fbq("set","trash/"+t.tk,t);
+            await idbPut("trash", t);
+            await fbq("remove","customers/"+fbKey(c.name));
+            await idbDel("customers", c.name);
+        }
+        localData = [];
+        await addLog(`حذف كل العملاء (${count} عميل) ونقلهم إلى سلة المحذوفات`,"delete");
+        hideLoader();
+        closeDetails();
+        showToast(`تم نقل ${count} عميل إلى سلة المحذوفات`);
+        buildMainPage(); renderCustomers(localData);
+    }
+
     /* ===================== DASHBOARD ===================== */
     async function openDashboard(){
         if(!canDashboard()){ showToast("ليس لديك صلاحية الإدارة"); return; }
@@ -659,6 +685,7 @@
                 <button onclick="openStaffStats()" class="bg-teal-600 p-4 rounded-2xl font-black hover:bg-teal-700 transition">نشاط الموظفين</button>
                 <button onclick="openTrash()" class="bg-slate-600 p-4 rounded-2xl font-black hover:bg-slate-500 transition">سلة المحذوفات</button>
                 <button onclick="openUserManagement()" class="bg-pink-600 p-4 rounded-2xl font-black hover:bg-pink-700 transition col-span-2">إدارة المستخدمين</button>
+                <button onclick="handleDeleteAllCustomers()" class="bg-red-700 p-4 rounded-2xl font-black hover:bg-red-800 transition col-span-2">🗑️ حذف كل العملاء</button>
             </div>
             <input type="file" id="excelInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="importExcel(event)">
         `;
@@ -747,6 +774,7 @@
         if(!confirm(`هل تريد حذف سجلات ${selected.length} يوم/أيام؟`)) return;
 
         for(const section of selected){
+            const date = section.dataset.day;
             const logsInDay = section.querySelectorAll('.log-item');
             for(const item of logsInDay){
                 const btn = item.querySelector('button[onclick^="deleteSingleLog"]');
@@ -941,30 +969,72 @@
         if(!file) return;
         const reader = new FileReader();
         reader.onload = async (e)=>{
-            const data = new Uint8Array(e.target.result);
-            const wb = XLSX.read(data, {type:"array"});
-            const sheet = wb.Sheets[wb.SheetNames[0]];
-            const json = XLSX.utils.sheet_to_json(sheet);
-            let count = 0;
-            for(const row of json){
-                const nm = row['اسم العميل'];
-                if(!nm) continue;
-                const name = getUniqueName(nm.toString().trim());
-                const c = {
-                    name, phone:(row['الهاتف']||"").toString(), country:(row['العنوان']||"").toString(),
-                    length:(row['الطول']||"").toString(), sleeve:(row['الكم']||"").toString(), seder:(row['السدر']||"").toString(),
-                    qubba:(row['القبة']||"").toString(), tail:(row['الديل']||"").toString(), collar:(row['اللياقة']||"").toString(),
-                    sufra:(row['السفرة']||"").toString(), notes:(row['ملاحظات']||"").toString(), viewCount:0,
-                    updatedAt: new Date().toLocaleString("ar-EG"), createdBy: currentUser, createdAt: new Date().toLocaleString("ar-EG")
-                };
-                await fbq("update","customers/"+fbKey(name),c);
-                await idbPut("customers", c);
-                if(!localData.find(x=>x.name===name)) localData.push(c);
-                count++;
+            try{
+                const data = new Uint8Array(e.target.result);
+                const wb = XLSX.read(data, {type:"array"});
+                const sheet = wb.Sheets[wb.SheetNames[0]];
+                const json = XLSX.utils.sheet_to_json(sheet);
+                let added = 0, updated = 0;
+
+                for(const row of json){
+                    const nm = row['اسم العميل'];
+                    if(!nm) continue;
+                    const cleanName = nm.toString().trim();
+                    const existingIdx = localData.findIndex(x=> norm(x.name) === norm(cleanName));
+
+                    if(existingIdx >= 0){
+                        const existing = localData[existingIdx];
+                        const merged = {
+                            ...existing,
+                            name: existing.name,
+                            phone: row['الهاتف'] !== undefined && row['الهاتف'] !== "" ? row['الهاتف'].toString() : (existing.phone||""),
+                            country: row['العنوان'] !== undefined && row['العنوان'] !== "" ? row['العنوان'].toString() : (existing.country||""),
+                            length: row['الطول'] !== undefined && row['الطول'] !== "" ? row['الطول'].toString() : (existing.length||""),
+                            sleeve: row['الكم'] !== undefined && row['الكم'] !== "" ? row['الكم'].toString() : (existing.sleeve||""),
+                            seder: row['السدر'] !== undefined && row['السدر'] !== "" ? row['السدر'].toString() : (existing.seder||""),
+                            qubba: row['القبة'] !== undefined && row['القبة'] !== "" ? row['القبة'].toString() : (existing.qubba||""),
+                            tail: row['الديل'] !== undefined && row['الديل'] !== "" ? row['الديل'].toString() : (existing.tail||""),
+                            collar: row['اللياقة'] !== undefined && row['اللياقة'] !== "" ? row['اللياقة'].toString() : (existing.collar||""),
+                            sufra: row['السفرة'] !== undefined && row['السفرة'] !== "" ? row['السفرة'].toString() : (existing.sufra||""),
+                            notes: row['ملاحظات'] !== undefined && row['ملاحظات'] !== "" ? row['ملاحظات'].toString() : (existing.notes||""),
+                            updatedAt: new Date().toLocaleString("ar-EG"),
+                            updatedBy: currentUser
+                        };
+                        localData[existingIdx] = merged;
+                        await fbq("update","customers/"+fbKey(existing.name),merged);
+                        await idbPut("customers", merged);
+                        updated++;
+                    } else {
+                        const c = {
+                            name: cleanName,
+                            phone:(row['الهاتف']||"").toString(),
+                            country:(row['العنوان']||"").toString(),
+                            length:(row['الطول']||"").toString(),
+                            sleeve:(row['الكم']||"").toString(),
+                            seder:(row['السدر']||"").toString(),
+                            qubba:(row['القبة']||"").toString(),
+                            tail:(row['الديل']||"").toString(),
+                            collar:(row['اللياقة']||"").toString(),
+                            sufra:(row['السفرة']||"").toString(),
+                            notes:(row['ملاحظات']||"").toString(),
+                            viewCount:0,
+                            updatedAt: new Date().toLocaleString("ar-EG"),
+                            createdBy: currentUser,
+                            createdAt: new Date().toLocaleString("ar-EG")
+                        };
+                        await fbq("set","customers/"+fbKey(cleanName),c);
+                        await idbPut("customers", c);
+                        localData.push(c);
+                        added++;
+                    }
+                }
+                localData.sort((a,b)=>a.name.localeCompare(b.name,"ar"));
+                addLog(`استيراد Excel: تحديث ${updated} عميل وإضافة ${added} عميل`);
+                showToast(`تم التحديث: ${updated} | تم الإضافة: ${added}`);
+                buildMainPage(); renderCustomers(localData);
+            }catch(err){
+                showToast("تعذّر قراءة ملف Excel");
             }
-            addLog(`استيراد ${count} عميل من Excel`);
-            showToast(`تم استيراد ${count} عميل`);
-            buildMainPage(); renderCustomers(localData);
         };
         reader.readAsArrayBuffer(file);
         event.target.value = "";
