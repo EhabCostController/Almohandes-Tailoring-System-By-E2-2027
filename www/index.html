@@ -132,18 +132,8 @@
     let isOnline = navigator.onLine;
     let loaderGuardTimer = null;
 
-    // المطور الرئيسي فقط داخل الكود - وباقي المستخدمين من Firebase + كاش IndexedDB
-    const MASTER_USER = {
-        key: "ehab",
-        pass: "e171999",
-        name: "🤵 المطور إيهاب",
-        role: "admin",
-        locked: true
-    };
-
-    let runtimeUsers = {
-        ehab: { ...MASTER_USER }
-    };
+    // كل المستخدمين من Firebase + كاش IndexedDB (لا توجد كلمات مرور داخل الكود)
+    let runtimeUsers = {};
 
     function showLoader(maxMs = 3500){
         const el = document.getElementById("loader");
@@ -181,11 +171,11 @@
     function activateSession(u, logLogin = true){
         backupChecked = false;
         resetIdle();
-        const userObj = (u === "ehab") ? MASTER_USER : runtimeUsers[u];
+        const userObj = runtimeUsers[u];
         if(!userObj) return;
         currentUserKey = u;
         currentUser = userObj.name;
-        isAdmin = (u === "ehab" || userObj.role === "admin");
+        isAdmin = userObj.role === "admin";
         isSuper = (!isAdmin && userObj.role === "supervisor");
         document.getElementById("loginPage").classList.add("hidden");
         document.getElementById("app").classList.remove("hidden");
@@ -211,10 +201,8 @@
 
         if(btn) btn.disabled = true;
         try{
-            if(u !== "ehab"){
-                await withTimeout(loadStoredUsers(), 2000, []);
-            }
-            const target = (u === "ehab") ? MASTER_USER : runtimeUsers[u];
+            await withTimeout(loadStoredUsers(), 4500, []);
+            const target = runtimeUsers[u];
             if(target && String(target.pass).trim() === p){
                 localStorage.removeItem("loginFails");
                 if(remember) localStorage.setItem("rememberedUser", u);
@@ -358,7 +346,7 @@
             db.ref("customers").off("value");
             db.ref("customers").on("value", async (snapshot)=>{
                 try{
-                    const data = snapshot.val() || {};
+                    const data = await withPending({...(snapshot.val() || {})});
                     localData = Object.values(data).filter(i=>i && i.name);
                     localData.sort((a,b)=>a.name.localeCompare(b.name,"ar"));
                     for(const c of await idbGetAll("customers")) if(!localData.some(x=>x.name===c.name)) await idbDel("customers", c.name);
@@ -454,6 +442,7 @@
                 </div>
                 <div class="mt-4">${createField("ملاحظات", customer.notes)}</div>
             </div>
+            <div class="grid grid-cols-2 gap-4 mt-4">${createField("العربون", esc(customer.deposit))}${createField("المتبقي على العميل", esc(customer.remaining))}</div>
             <div id="actionButtons" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-8">
                 <a href="tel:${customer.phone||''}" class="bg-green-600 p-3 rounded-xl text-center font-black text-white hover:bg-green-700 transition">اتصال</a>
                 <button onclick="openEditForm('${customer.name}')" class="bg-blue-600 p-3 rounded-xl font-black text-white hover:bg-blue-700 transition">تعديل</button>
@@ -473,13 +462,9 @@
     }
 
     /* ===================== UNIQUE NAME ===================== */
-    function getUniqueName(name){
-        const base = name.trim();
-        const exists = localData.filter(c => c.name === base);
-        if(exists.length === 0) return base;
-        let i = 2;
-        while(localData.some(c => c.name === `${base} ${i}`)) i++;
-        return `${base} ${i}`;
+    function findByName(name, except){
+        const k = nameKey(name);
+        return localData.find(c => c.name !== except && nameKey(c.name) === k);
     }
 
     /* ===================== ADD FORM ===================== */
@@ -498,6 +483,8 @@
                     <input id="f_tail" class="input-dark" placeholder="الديل">
                     <input id="f_collar" class="input-dark" placeholder="اللياقة">
                     <input id="f_sufra" class="input-dark" placeholder="السفرة">
+                    <input id="f_deposit" class="input-dark" inputmode="decimal" placeholder="العربون">
+                    <input id="f_remaining" class="input-dark" inputmode="decimal" placeholder="المتبقي على العميل">
                     <textarea id="f_notes" class="input-dark" placeholder="ملاحظات" rows="3"></textarea>
                     <button class="btn-primary mt-2">حفظ العميل</button>
                 </div>
@@ -510,13 +497,12 @@
         e.preventDefault();
         const rawName = document.getElementById("f_name").value.trim();
         if(!rawName){ alert("اسم العميل مطلوب"); return; }
+        const same = findByName(rawName);
+        if(same){ alert(`الاسم "${same.name}" مسجّل بالفعل. افتح العميل واضغط "تعديل"، أو اكتب اسماً مختلفاً.`); return; }
         const ph = norm(document.getElementById("f_phone").value).replace(/\D/g,"");
         const dup = ph.length>=7 ? localData.find(c=>norm(c.phone).replace(/\D/g,"")===ph) : null;
-        let name;
-        if(dup){
-            if(!confirm(`الرقم مسجّل للعميل "${dup.name}". تضيف مقاس جديد له؟\n(موافق = يُحفظ باسم مرقّم، إلغاء = رجوع للنموذج)`)) return;
-            name = getUniqueName(dup.name.replace(/ \d+$/,""));
-        } else name = getUniqueName(rawName);
+        if(dup && !confirm(`الرقم مسجّل للعميل "${dup.name}". تسجيل "${rawName}" كعميل جديد بنفس الرقم؟`)) return;
+        const name = rawName;
         const customer = {
             name: name,
             phone: document.getElementById("f_phone").value,
@@ -529,6 +515,8 @@
             collar: document.getElementById("f_collar").value,
             sufra: document.getElementById("f_sufra").value,
             notes: document.getElementById("f_notes").value,
+            deposit: document.getElementById("f_deposit").value.trim(),
+            remaining: document.getElementById("f_remaining").value.trim(),
             viewCount: 0,
             createdBy: currentUser,
             createdAt: new Date().toLocaleString("ar-EG"),
@@ -538,7 +526,7 @@
         await idbPut("customers", customer);
         localData.push(customer);
         await addLog(`إضافة عميل جديد: ${name}`,"add");
-        showToast("تم الحفظ بنجاح" + (name !== rawName ? ` (الاسم: ${name})` : ""));
+        showToast("تم الحفظ بنجاح");
         closeDetails();
         buildMainPage(); renderCustomers(localData);
     }
@@ -562,6 +550,8 @@
                     <input id="e_tail" class="input-dark" value="${c.tail||''}" placeholder="الديل">
                     <input id="e_collar" class="input-dark" value="${c.collar||''}" placeholder="اللياقة">
                     <input id="e_sufra" class="input-dark" value="${c.sufra||''}" placeholder="السفرة">
+                    <input id="e_deposit" class="input-dark" inputmode="decimal" placeholder="العربون" value="${esc(c.deposit)}">
+                    <input id="e_remaining" class="input-dark" inputmode="decimal" placeholder="المتبقي على العميل" value="${esc(c.remaining)}">
                     <textarea id="e_notes" class="input-dark" placeholder="ملاحظات" rows="3">${c.notes||''}</textarea>
                     <button class="btn-primary mt-2">تحديث البيانات</button>
                 </div>
@@ -574,7 +564,7 @@
         const newName = document.getElementById("e_name").value.trim();
         const oldName = currentEditingName;
         if(!newName){ alert("اسم العميل مطلوب"); return; }
-        if(newName!==oldName && localData.some(c=>c.name===newName)){ alert("الاسم موجود بالفعل. أضف رقماً مميزاً (مثل: محمد 2)"); return; }
+        if(newName!==oldName && findByName(newName, oldName)){ alert("الاسم مسجّل لعميل آخر"); return; }
 
         const customer = {
             name: newName,
@@ -588,6 +578,8 @@
             collar: document.getElementById("e_collar").value,
             sufra: document.getElementById("e_sufra").value,
             notes: document.getElementById("e_notes").value,
+            deposit: document.getElementById("e_deposit").value.trim(),
+            remaining: document.getElementById("e_remaining").value.trim(),
             updatedAt: new Date().toLocaleString("ar-EG"),
             updatedBy: currentUser
         };
@@ -822,15 +814,13 @@
     /* ===================== USER MANAGEMENT (FIREBASE + CACHE) ===================== */
     async function loadStoredUsers(){
         await withTimeout(initIDB(), 1000, null);
-        const mergedMap = {
-            ehab: { ...MASTER_USER }
-        };
+        const mergedMap = {};
 
         const localList = await withTimeout(idbGetAll("appUsers"), 1000, []);
         localList.forEach(u=>{
             if(u && u.key){
                 const cleanKey = String(u.key).trim().toLowerCase();
-                if(cleanKey !== "ehab"){
+                if(cleanKey){
                     mergedMap[cleanKey] = {
                         key: cleanKey,
                         name: u.name || cleanKey,
@@ -841,6 +831,8 @@
             }
         });
 
+        runtimeUsers = {...mergedMap};
+
         if(isOnline){
             try{
                 const snap = await withTimeout(db.ref("appUsers").once("value"), 2200, null);
@@ -849,14 +841,14 @@
                     const remoteKeys = new Set();
 
                     Object.keys(mergedMap).forEach(k=>{
-                        if(k !== "ehab") delete mergedMap[k];
+                        delete mergedMap[k];
                     });
 
                     Object.keys(remoteMap).forEach(k=>{
                         const rv = remoteMap[k];
                         if(rv && typeof rv === "object"){
                             const cleanKey = String(rv.key || k).trim().toLowerCase();
-                            if(cleanKey !== "ehab"){
+                            if(cleanKey){
                                 remoteKeys.add(cleanKey);
                                 const item = {
                                     key: cleanKey,
@@ -905,13 +897,10 @@
                             <div class="text-sm text-slate-400">${esc(u.key)} — <span class="badge ${u.role==='admin'?'badge-admin':u.role==='supervisor'?'badge-super':'badge-user'}">${u.role==='admin'?'إداري':u.role==='supervisor'?'مشرف':'مستخدم'}</span></div>
                         </div>
                         <div class="flex gap-2">
-                            ${u.key === 'ehab'
-                                ? `<span class="text-xs text-slate-400 bg-slate-900 px-3 py-2 rounded-xl font-bold">حساب أساسي (محمي)</span>`
-                                : `
+                            
                                     <button onclick="openEditUserForm('${esc(u.key)}')" class="bg-blue-600 px-3 py-2 rounded-xl text-sm font-bold hover:bg-blue-700 transition">تعديل</button>
                                     <button onclick="deleteUser('${esc(u.key)}')" class="bg-red-600 px-3 py-2 rounded-xl text-sm font-bold hover:bg-red-700 transition">حذف</button>
-                                  `
-                            }
+                                  
                         </div>
                     </div>
                 `).join("")}
@@ -948,7 +937,8 @@
         const pass = document.getElementById("u_pass").value.trim();
         const role = document.getElementById("u_role").value;
         if(!key || !name || !pass){ alert("جميع الحقول مطلوبة"); return; }
-        if(key === "ehab"){ alert("اسم المستخدم ehab محجوز للحساب الأساسي"); return; }
+        if(!runtimeUsers[key]) await loadStoredUsers();
+        if(runtimeUsers[key]){ alert("اسم المستخدم موجود بالفعل"); return; }
 
         const userData = { key, name, pass, role };
         runtimeUsers[key] = userData;
@@ -961,7 +951,6 @@
 
     async function openEditUserForm(key){
         if(!canManageUsers()){ showToast("ليس لديك صلاحية"); return; }
-        if(key === "ehab"){ showToast("الحساب الأساسي محمي"); return; }
         if(!runtimeUsers[key]) await loadStoredUsers();
         const u = runtimeUsers[key];
         if(!u){ showToast("المستخدم غير موجود"); return; }
@@ -987,12 +976,12 @@
     async function updateUser(e, key){
         e.preventDefault();
         if(!canManageUsers()){ showToast("ليس لديك صلاحية"); return; }
-        if(key === "ehab"){ showToast("الحساب الأساسي محمي"); return; }
         const name = document.getElementById("eu_name").value.trim();
         const pass = document.getElementById("eu_pass").value.trim();
         const role = document.getElementById("eu_role").value;
         if(!name || !pass){ alert("جميع الحقول مطلوبة"); return; }
 
+        if(key === currentUserKey && role !== "admin"){ alert("لا يمكنك إلغاء صلاحية الإداري من حسابك"); return; }
         const userData = { key, name, pass, role };
         runtimeUsers[key] = userData;
         await idbPut("appUsers", userData);
@@ -1004,7 +993,7 @@
 
     async function deleteUser(key){
         if(!canManageUsers()){ showToast("ليس لديك صلاحية"); return; }
-        if(key === 'ehab'){ showToast("لا يمكن حذف الإداري الرئيسي"); return; }
+        if(key === currentUserKey){ showToast("لا يمكن حذف حسابك الحالي"); return; }
         if(!confirm(`حذف المستخدم ${key}؟`)) return;
         delete runtimeUsers[key];
         await idbDel("appUsers", key);
@@ -1021,7 +1010,7 @@
             "اسم العميل":c.name, "الهاتف":c.phone||"", "العنوان":c.country||"",
             "الطول":c.length||"", "الكم":c.sleeve||"", "السدر":c.seder||"",
             "القبة":c.qubba||"", "الديل":c.tail||"", "اللياقة":c.collar||"",
-            "السفرة":c.sufra||"", "ملاحظات":c.notes||"", "أضيف بواسطة":c.createdBy||"", "تاريخ الإضافة":c.createdAt||""
+            "السفرة":c.sufra||"", "ملاحظات":c.notes||"", "العربون":c.deposit||"", "المتبقي":c.remaining||"", "أضيف بواسطة":c.createdBy||"", "تاريخ الإضافة":c.createdAt||""
         }));
         const ws = XLSX.utils.json_to_sheet(data);
         const wb = XLSX.utils.book_new();
@@ -1046,14 +1035,15 @@
                 const data = new Uint8Array(e.target.result);
                 const wb = XLSX.read(data, {type:"array"});
                 const sheet = wb.Sheets[wb.SheetNames[0]];
-                const json = XLSX.utils.sheet_to_json(sheet);
+                const json = XLSX.utils.sheet_to_json(sheet).map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k.trim(),v])));
                 let added = 0, updated = 0;
 
                 for(const row of json){
                     const nm = row['اسم العميل'];
                     if(!nm) continue;
-                    const cleanName = nm.toString().trim();
-                    const existingIdx = localData.findIndex(x=> norm(x.name) === norm(cleanName));
+                    const cleanName = nm.toString().replace(/\s+/g," ").trim();
+                    if(!nameKey(cleanName)) continue;
+                    const existingIdx = localData.findIndex(x=> nameKey(x.name) === nameKey(cleanName));
 
                     if(existingIdx >= 0){
                         const existing = localData[existingIdx];
@@ -1070,6 +1060,8 @@
                             collar: row['اللياقة'] !== undefined && row['اللياقة'] !== "" ? row['اللياقة'].toString() : (existing.collar||""),
                             sufra: row['السفرة'] !== undefined && row['السفرة'] !== "" ? row['السفرة'].toString() : (existing.sufra||""),
                             notes: row['ملاحظات'] !== undefined && row['ملاحظات'] !== "" ? row['ملاحظات'].toString() : (existing.notes||""),
+                            deposit: String(row['العربون'] ?? existing.deposit ?? ""),
+                            remaining: String(row['المتبقي'] ?? existing.remaining ?? ""),
                             updatedAt: new Date().toLocaleString("ar-EG"),
                             updatedBy: currentUser
                         };
@@ -1090,6 +1082,8 @@
                             collar:(row['اللياقة']||"").toString(),
                             sufra:(row['السفرة']||"").toString(),
                             notes:(row['ملاحظات']||"").toString(),
+                            deposit: String(row['العربون'] ?? ""),
+                            remaining: String(row['المتبقي'] ?? ""),
                             viewCount:0,
                             updatedAt: new Date().toLocaleString("ar-EG"),
                             createdBy: currentUser,
@@ -1135,7 +1129,8 @@
     /* ===================== HELPERS / BACKUP / TRASH / STATS ===================== */
     const fbKey = n => String(n).replace(/[.#$\[\]\/]/g,"_");
     const esc = t => String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-    function norm(t){ return String(t||"").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ة/g,"ه").replace(/[ىی]/g,"ي").replace(/ک/g,"ك").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/\s+/g," ").trim(); }
+    const nameKey = n => norm(n).replace(/\s/g,"");
+    function norm(t){ return String(t||"").replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,"").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ة/g,"ه").replace(/[ىی]/g,"ي").replace(/ک/g,"ك").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/\s+/g," ").trim(); }
 
     let idleT; const IDLE = 10*60*1000;
     function resetIdle(){ clearTimeout(idleT); if(currentUserKey) idleT = setTimeout(()=>{ closeDetails(); handleLogout(true); showToast("تم تسجيل الخروج لعدم النشاط"); }, IDLE); }
@@ -1178,12 +1173,12 @@
         if(!canTrash()) return;
         const t = trashCache.find(x=>x.tk===tk); if(!t) return;
         const {tk:_a, deletedAt:_b, deletedBy:_c, ...c} = t;
-        c.name = getUniqueName(c.name);
+        if(findByName(c.name)){ alert("يوجد عميل بنفس الاسم، لا يمكن الاسترجاع"); return; }
         await fbq("set","customers/"+fbKey(c.name),c);
         await idbPut("customers", c);
         await fbq("remove","trash/"+tk); await idbDel("trash", tk);
         addLog(`استرجاع العميل: ${c.name}`,"restore");
-        showToast("تم الاسترجاع"+(c.name!==t.name?` باسم ${c.name}`:""));
+        showToast("تم الاسترجاع");
         openTrash();
     }
     async function purgeTrash(tk){
@@ -1235,30 +1230,46 @@
     async function flushOutbox(){
         if(flushing || !isOnline) return; flushing = true;
         try{
-            const ops = (await idbGetAll("outbox")).sort((a,b)=>a.id<b.id?-1:1);
-            for(const o of ops){
-                const r = db.ref(o.path);
-                if(o.op==="set") await withTimeout(r.set(o.val), 3000, null);
-                else if(o.op==="update") await withTimeout(r.update(o.val), 3000, null);
-                else await withTimeout(r.remove(), 3000, null);
-                await idbDel("outbox", o.id);
+            let ops;
+            while(isOnline && (ops = await idbGetAll("outbox")).length){
+                ops.sort((a,b)=>a.id<b.id?-1:1);
+                for(const o of ops){
+                    const r = db.ref(o.path);
+                    if(o.op==="set") await r.set(o.val);
+                    else if(o.op==="update") await r.update(o.val);
+                    else await r.remove();
+                    await idbDel("outbox", o.id);
+                }
             }
-        }catch(e){} finally{ flushing = false; }
+        }catch(e){ console.warn("sync failed, kept for retry", e); } finally{ flushing = false; }
+    }
+    // تطبيق التعديلات المعلّقة فوق بيانات السيرفر حتى لا تختفي
+    async function withPending(data){
+        const ops = (await idbGetAll("outbox")).sort((a,b)=>a.id<b.id?-1:1);
+        for(const o of ops){
+            const [root,k] = o.path.split("/");
+            if(root!=="customers" || !k) continue;
+            if(o.op==="remove") delete data[k];
+            else data[k] = o.op==="set" ? o.val : {...data[k], ...o.val};
+        }
+        return data;
     }
     db.ref(".info/connected").on("value", s=>{ isOnline = navigator.onLine && !!s.val(); updateNetStatus(); if(isOnline) flushOutbox(); });
     if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 
     /* ===================== SERVICE WORKER ===================== */
     const isNative = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
-    if('serviceWorker' in navigator && !isNative) navigator.serviceWorker.register('sw.js').catch(()=>{});
+    if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 
     /* ===================== INIT ===================== */
     (async function initApp(){
         updateNetStatus();
         lucide.createIcons();
         await withTimeout(loadStoredUsers(), 1800, []);
+        logsData = await withTimeout(idbGetAll("logs"), 1000, []);
+        logsData.sort((a,b)=>(a.ts||0)-(b.ts||0));
         const savedUser = localStorage.getItem("rememberedUser");
-        if(savedUser && (savedUser === "ehab" || runtimeUsers[savedUser])){
+        if(savedUser && runtimeUsers[savedUser]){
             activateSession(savedUser, false);
         }
     })();
