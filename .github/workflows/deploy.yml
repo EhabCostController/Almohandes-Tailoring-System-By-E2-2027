@@ -27,10 +27,13 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
+      - name: Prepare site (root and /www)
+        run: mkdir site && cp -r www/. site/ && cp -r www site/www
+
       - name: Upload www artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: 'www'
+          path: 'site'
 
       - name: Deploy to GitHub Pages
         id: deployment

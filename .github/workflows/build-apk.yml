@@ -19,6 +19,7 @@ jobs:
         run: if [ -f www.zip ]; then rm -rf www && mkdir www && unzip -q www.zip -d www; fi
       - run: npm install
       - run: npx cap add android
+      - run: npx capacitor-assets generate --android
       - run: npx cap sync android
       - name: Use fixed signing key
         run: mkdir -p ~/.android && cp debug.keystore ~/.android/debug.keystore
